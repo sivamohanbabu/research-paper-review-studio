@@ -200,16 +200,16 @@ async def search_latest_news(query: str, max_results: int = 8) -> List[dict]:
             continue
         seen.add(key)
         merged.append(it)
-    return merged[:max_results]
+    return merged[:max_results * 2]
 
 
-async def gather_resources(query: str, min_total: int = 10) -> dict:
-    """Concurrently gather papers (arXiv + OpenAlex) AND latest news (>= 10 total resources)."""
+async def gather_resources(query: str, min_total: int = 20) -> dict:
+    """Concurrently gather ALL relevant papers (arXiv + OpenAlex) AND latest news (no 14-item cap)."""
     clean_q = (query or "").strip() or "large language models"
     arxiv_res, oa_res, news_res = await asyncio.gather(
-        search_arxiv(clean_q, max_results=8),
-        search_openalex(clean_q, max_results=8),
-        search_latest_news(clean_q, max_results=8),
+        search_arxiv(clean_q, max_results=20),
+        search_openalex(clean_q, max_results=20),
+        search_latest_news(clean_q, max_results=12),
     )
 
     seen_titles = set()
@@ -221,24 +221,24 @@ async def gather_resources(query: str, min_total: int = 10) -> dict:
         seen_titles.add(key)
         papers.append(p)
 
-    # Guarantee at least min_total items in combined resources if available
-    combined = papers[:8] + news_res[:6]
-    if len(combined) < min_total:
-        for p in papers[8:]:
-            combined.append(p)
-            if len(combined) >= min_total:
-                break
-        for n in news_res[6:]:
-            combined.append(n)
-            if len(combined) >= min_total:
-                break
+    # Interleave papers + news so users immediately see both in All Resources with NO 14-item limit
+    combined: List[dict] = []
+    p_idx, n_idx = 0, 0
+    while p_idx < len(papers) or n_idx < len(news_res):
+        for _ in range(2):
+            if p_idx < len(papers):
+                combined.append(papers[p_idx])
+                p_idx += 1
+        if n_idx < len(news_res):
+            combined.append(news_res[n_idx])
+            n_idx += 1
 
     return {
         "query": clean_q,
-        "papers": papers[:12],
-        "news": news_res[:10],
-        "total_resources": len(papers[:12]) + len(news_res[:10]),
-        "featured_resources": combined[:14],
+        "papers": papers,
+        "news": news_res,
+        "total_resources": len(combined),
+        "featured_resources": combined,
     }
 
 

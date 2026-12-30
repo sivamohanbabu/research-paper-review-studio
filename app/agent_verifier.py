@@ -317,3 +317,138 @@ def run_verification_agent(
         "native_words": [{"term": k, "count": v} for k, v in native_chips.most_common(20)],
         "issues": issues[:20],
     }
+
+
+# ---------- Simple Learner Mode (Plain-Language Rewriter for Normal Beginners) ----------
+
+_JARGON_TO_SIMPLE_EN: List[Tuple[str, str]] = [
+    ("verification & validation benchmark", "real-world accuracy test"),
+    ("verification and validation benchmark", "real-world accuracy test"),
+    ("verification & validation", "testing and checking"),
+    ("verification and validation", "testing and checking"),
+    ("federated discrete 3d simulation engines", "connected 3D computer simulations"),
+    ("world-totality evaluation", "testing against the real world"),
+    ("transdisciplinary foundations", "combined science basics"),
+    ("autoregressive models", "step-by-step prediction models"),
+    ("state-of-the-art", "best available"),
+    ("computational efficiency", "speed and low computer cost"),
+    ("parameter-efficient fine-tuning", "fast lightweight training"),
+    ("retrieval-augmented generation", "AI that looks up facts before answering"),
+    ("large language model", "big AI text model"),
+    ("quantization", "shrinking the AI model so it runs faster"),
+    ("ablation study", "testing each part one by one"),
+    ("ablation studies", "testing each part one by one"),
+    ("inference latency", "response time"),
+    ("methodology", "how they built it"),
+    ("empirical evaluation", "real testing"),
+    ("generalization", "working well on new examples"),
+    ("hyperparameters", "training settings"),
+    ("stochastic", "random"),
+    ("heuristic", "practical rule"),
+    ("novel architecture", "new design"),
+    ("framework", "system"),
+    ("utilize", "use"),
+    ("utilizing", "using"),
+    ("leverage", "use"),
+    ("leveraging", "using"),
+    ("demonstrate", "show"),
+    ("demonstrates", "shows"),
+    ("subsequently", "then"),
+    ("furthermore", "also"),
+    ("consequently", "so"),
+    ("moreover", "also"),
+]
+
+_JARGON_TO_SIMPLE_TE: List[Tuple[str, str]] = [
+    ("సహజమైన సూపర్ ఇంటెలిజెన్స్‌కు", "Natural Super Intelligence కు"),
+    ("నేచురల్ సూపర్ ఇంటెలిజెన్స్ యొక్క", "Natural Super Intelligence"),
+    ("నేచురల్ సూపర్ ఇంటెలిజెన్స్ (NSI)", "Natural Super Intelligence"),
+    ("సహజమైన సూపర్ ఇంటెలిజెన్స్", "Natural Super Intelligence"),
+    ("ధృవీకరణ & ప్రామాణీకరణ benchmark గా", "సరిగ్గా పనిచేస్తుందో లేదో తెలుసుకునే test గా"),
+    ("వెరిఫికేషన్ & వాలిడేషన్ బెంచ్ మార్క్‌గా", "సరిగ్గా పనిచేస్తుందో లేదో తెలుసుకునే test గా"),
+    ("వెరిఫికేషన్ & వాలిడేషన్", "accuracy check"),
+    ("ధృవీకరణ & ప్రామాణీకరణ", "accuracy check"),
+    ("ఆమ్నివర్స్ ఫిజిక్స్ వర్సెస్", "Omniverse Physics మరియు"),
+    ("ఆమ్నివర్స్ ఫిజిక్స్", "Omniverse Physics"),
+    ("ఫెడరేటెడ్ డిస్క్రీట్ 3D సిమ్యులేషన్ ఇంజిన్‌ల నుండి", "కలిసి పనిచేసే 3D computer simulations నుండి"),
+    ("సిమ్యులేషన్ ఇంజిన్‌ల", "3D simulations"),
+    ("వరల్డ్-టోటాలిటీ ఎవాల్యుయేషన్ వరకు", "మొత్తం real world తో పోల్చి test చేయడం వరకు"),
+    ("వరల్డ్-టోటాలిటీ ఎవాల్యుయేషన్", "real world testing"),
+    ("ట్రాన్స్‌డిసిప్లినరీ ఫౌండేషన్‌లు", "వివిధ science subjects కలిపిన basics"),
+    ("మాస్టర్ ఆమ్నికాస్ ద్వారా", "Master Omnicos ద్వారా"),
+    ("రీసెర్చ్ ప్రోగ్రామ్", "research project"),
+    ("బెంచ్ మార్క్‌గా", "test గా"),
+    ("బెంచ్‌మార్క్", "test"),
+    ("వర్సెస్", "vs"),
+    ("సారాంశం:", ""),
+    ("విశ్వం.", "ఈ ప్రపంచం."),
+    ("విశ్వం", "ఈ ప్రపంచం"),
+]
+
+
+def simplify_for_normal_learner(text: str, *, locale: str = "auto") -> dict:
+    """Turn dense academic/research jargon into calm, easy-to-understand sentences
+    that any normal learner or student can grasp immediately.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return {"locale": locale, "simple_text": "", "simplified_count": 0, "was_simplified": False}
+
+    eff_locale = detect_locale(raw) if locale in ("", "auto") else locale
+    s, _noise = clean_academic_noise_for_audio(raw)
+    # Remove bullet symbols & collapse duplicate whitespace
+    s = re.sub(r"[•●▪◆■]+", ". ", s)
+    s = re.sub(r"\s*[-–—]{2,}\s*", ". ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+
+    replacements = 0
+    # Apply Telugu plain-language swaps when Telugu text is present
+    if eff_locale == "te-IN" or re.search(r"[\u0C00-\u0C7F]", s):
+        for old, new in sorted(_JARGON_TO_SIMPLE_TE, key=lambda kv: len(kv[0]), reverse=True):
+            if old in s:
+                s = s.replace(old, new)
+                replacements += 1
+
+    # Apply English jargon -> plain-word swaps
+    for old, new in sorted(_JARGON_TO_SIMPLE_EN, key=lambda kv: len(kv[0]), reverse=True):
+        rx = re.compile(rf"(?<![A-Za-z0-9]){re.escape(old)}(?![A-Za-z0-9])", re.IGNORECASE)
+        s, n = rx.subn(new, s)
+        replacements += n
+
+    # Clean repeated sentence halves / duplicate title phrases (e.g. "AA Omniverse Physics మరియు NVIDIA Omniverse Physics")
+    s = re.sub(r"\s+([,.;:?!।])", r"\1", s)
+    s = re.sub(r"\.{2,}", ".", s)
+    s = re.sub(r"\s+", " ", s).strip()
+
+    # Deduplicate near-identical clauses so listeners don't hear the title twice
+    clauses = [c.strip(" .:") for c in re.split(r"(?<=[.?!।])\s+", s) if c.strip(" .:")]
+    deduped: List[str] = []
+    seen_heads = set()
+    for cl in clauses:
+        words = cl.lower().split()
+        head = " ".join(words[:4])
+        if len(words) >= 5 and head in seen_heads:
+            replacements += 1
+            continue
+        seen_heads.add(head)
+        deduped.append(cl if cl.endswith((".", "?", "!", "।")) else f"{cl}.")
+
+    body = " ".join(deduped).strip()
+    if eff_locale == "te-IN":
+        intro = "సులభమైన భాషలో చెప్పాలంటే: "
+    elif eff_locale == "hi-IN":
+        intro = "आसान भाषा में समझें: "
+    elif eff_locale == "ta-IN":
+        intro = "எளிமையாக சொல்ல வேண்டுமென்றால்: "
+    else:
+        intro = "In simple words: "
+
+    simple_text = f"{intro}{body}" if (body and not body.lower().startswith(("in simple", "సులభమైన", "आसान"))) else body
+    simple_text = re.sub(r"\s+", " ", simple_text).strip()
+
+    return {
+        "locale": eff_locale,
+        "simple_text": simple_text,
+        "simplified_count": replacements,
+        "was_simplified": replacements > 0 or simple_text != raw,
+    }

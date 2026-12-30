@@ -31,6 +31,7 @@ const el = {
   rolePresetDesc: document.getElementById("rolePresetDesc"),
   pronFixToggle: document.getElementById("pronFixToggle"),
   dynamicProsodyToggle: document.getElementById("dynamicProsodyToggle"),
+  simpleModeToggle: document.getElementById("simpleModeToggle"),
   autoTranslateToggle: document.getElementById("autoTranslateToggle"),
   rateSlider: document.getElementById("rateSlider"),
   rateVal: document.getElementById("rateVal"),
@@ -38,6 +39,7 @@ const el = {
   pitchVal: document.getElementById("pitchVal"),
   readReviewBtn: document.getElementById("readReviewBtn"),
   translateReviewBtn: document.getElementById("translateReviewBtn"),
+  explainSimpleBtn: document.getElementById("explainSimpleBtn"),
 
   dictLookupInput: document.getElementById("dictLookupInput"),
   dictLookupBtn: document.getElementById("dictLookupBtn"),
@@ -365,6 +367,7 @@ async function playAudioText(text, label) {
         auto_translate: autoTr,
         pronunciation_fix: Boolean(el.pronFixToggle?.checked ?? true),
         dynamic_prosody: Boolean(el.dynamicProsodyToggle?.checked ?? true),
+        simple_mode: Boolean(el.simpleModeToggle?.checked ?? true),
         rate_percent: Number(el.rateSlider.value),
         pitch_hz: Number(el.pitchSlider.value),
       }),
@@ -459,6 +462,32 @@ el.translateReviewBtn?.addEventListener("click", async () => {
   } finally {
     el.translateReviewBtn.disabled = false;
     el.translateReviewBtn.textContent = "Translate Review to Selected Language";
+  }
+});
+
+el.explainSimpleBtn?.addEventListener("click", async () => {
+  const rv = state.currentPaper?.review;
+  if (!rv) return;
+  const loc = el.langSelect?.value || "en-IN";
+  el.explainSimpleBtn.disabled = true;
+  el.explainSimpleBtn.textContent = "Simplifying…";
+  try {
+    const raw = `${rv.title}. ${rv.summary} ${rv.methodology} ${rv.key_findings}`;
+    const r = await fetch("/api/simplify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: raw, locale: loc, pronunciation_fix: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Simplify failed");
+    if (d.agent_report) renderAgentReport(d.agent_report);
+    await playAudioText(d.simple_text, `Simple Explanation (${loc})`);
+    toast(`Simplified ${d.simplified_count} technical phrases for easy understanding!`);
+  } catch (err) {
+    toast(`Simplify error: ${err.message}`);
+  } finally {
+    el.explainSimpleBtn.disabled = false;
+    el.explainSimpleBtn.textContent = "Explain Simply (Normal Learner)";
   }
 });
 
@@ -1138,6 +1167,7 @@ function applyPaperPayload(data) {
   el.kpiTokens.textContent = (rv.est_tokens || 0).toLocaleString();
   el.readReviewBtn.disabled = false;
   if (el.translateReviewBtn) el.translateReviewBtn.disabled = false;
+  if (el.explainSimpleBtn) el.explainSimpleBtn.disabled = false;
 
   el.reviewTitle.textContent = rv.title || "Research Paper Review";
   el.reviewReadTime.textContent = `${rv.read_minutes || 0} min read`;

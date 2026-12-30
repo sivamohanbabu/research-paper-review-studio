@@ -27,7 +27,7 @@ from .paper_engine import (
 from .research_search import gather_resources, lookup_dictionary_word
 from .tts_audio import AudioReader, LANGUAGES, READER_VOICES
 from .translator import FreeTranslator
-from .agent_verifier import ALL_ENGLISH_TERMS, run_verification_agent
+from .agent_verifier import ALL_ENGLISH_TERMS, run_verification_agent, simplify_for_normal_learner
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -98,6 +98,7 @@ class AudioRequest(BaseModel):
     auto_translate: bool = False
     pronunciation_fix: bool = True
     dynamic_prosody: bool = True
+    simple_mode: bool = False
     rate_percent: int = Field(default=-10, ge=-40, le=60)
     pitch_hz: int = Field(default=-2, ge=-30, le=30)
 
@@ -148,6 +149,13 @@ async def api_translate(req: TranslateRequest) -> dict:
 @app.post("/api/verify-agent")
 async def api_verify_agent(req: VerifyAgentRequest) -> dict:
     return run_verification_agent(req.text, locale=req.locale, pronunciation_fix=req.pronunciation_fix)
+
+
+@app.post("/api/simplify")
+async def api_simplify(req: VerifyAgentRequest) -> dict:
+    simp = simplify_for_normal_learner(req.text, locale=req.locale)
+    report = run_verification_agent(simp["simple_text"], locale=simp["locale"], pronunciation_fix=req.pronunciation_fix)
+    return {**simp, "agent_report": report}
 
 
 @app.get("/api/search")
@@ -340,8 +348,12 @@ async def delete_bookmark(bookmark_id: str) -> dict:
 async def generate_audio(req: AudioRequest) -> FileResponse:
     try:
         text_to_speak = req.text
+        if req.simple_mode:
+            text_to_speak = simplify_for_normal_learner(text_to_speak, locale="auto")["simple_text"]
         if req.auto_translate and req.target_locale and req.target_locale not in ("en-IN", "en-US", "en-GB"):
             text_to_speak, _ = await translator.translate(text_to_speak, req.target_locale, "auto")
+            if req.simple_mode:
+                text_to_speak = simplify_for_normal_learner(text_to_speak, locale=req.target_locale)["simple_text"]
         # Single governing Verification Agent checks natural bilingual mix, tokens & pronunciation
         agent = run_verification_agent(
             text_to_speak,

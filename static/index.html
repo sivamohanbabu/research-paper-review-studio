@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=1.7" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.1" />
 </head>
 <body>
   <div class="app-shell">
@@ -147,7 +147,8 @@
           <div class="dropzone" id="dropzone">
             <input type="file" id="pdfFileInput" accept=".pdf" hidden />
             <div class="dropzone-left">
-              <div class="drop-icon">↑</div>
+              <div class="drop-icon" id="pdfDropIcon">↑</div>
+              <img id="uploadedPdfThumb" class="pdf-thumb-mini hidden" src="" alt="Uploaded PDF thumbnail" />
               <div>
                 <div class="drop-title" id="loadedPdfTitle">Drop any research paper PDF here to review, chunk &amp; find references</div>
                 <div class="drop-sub" id="loadedPdfSub">Auto PDF Viewer · Section Chunks · 10+ Related Papers &amp; News · Technical Dictionary · Optional Audio</div>
@@ -371,6 +372,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=2.0"></script>
+  <script type="module" src="/static/app.js?v=2.1"></script>
 </body>
 </html>

@@ -212,10 +212,30 @@ async def _process_and_index_pdf(pdf_path: Path, filename: str, title_hint: str 
     resources = await gather_resources(search_q, min_total=10)
 
     paper_id = pdf_path.parent.name
+    # Render crisp page-1 thumbnail PNG for uploaded PDF document
+    thumb_path = pdf_path.parent / "thumb.png"
+    def _render_pdf_thumb() -> bool:
+        try:
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(str(pdf_path))
+            try:
+                page = doc[0]
+                pw, _ph = page.get_size()
+                scale = max(0.3, min(1.5, 420.0 / max(1.0, pw)))
+                img = page.render(scale=scale).to_pil().convert("RGB")
+                img.save(thumb_path, "PNG")
+                return True
+            finally:
+                doc.close()
+        except Exception:
+            return False
+
+    has_thumb = await asyncio.to_thread(_render_pdf_thumb)
     payload = {
         "paper_id": paper_id,
         "filename": filename,
         "pdf_url": f"/api/papers/{paper_id}/pdf",
+        "thumbnail_url": f"/api/papers/{paper_id}/thumbnail" if has_thumb else "",
         "review": review,
         "chunks": chunks,
         "dictionary": dictionary,
@@ -281,6 +301,17 @@ async def get_paper_pdf(paper_id: str) -> FileResponse:
     if not rec or not rec["pdf_path"].exists():
         raise HTTPException(status_code=404, detail="Paper PDF not found.")
     return FileResponse(rec["pdf_path"], media_type="application/pdf", headers={"Content-Disposition": "inline"})
+
+
+@app.get("/api/papers/{paper_id}/thumbnail")
+async def get_paper_thumbnail(paper_id: str) -> FileResponse:
+    rec = PAPERS.get(paper_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Paper not found.")
+    thumb = rec["pdf_path"].parent / "thumb.png"
+    if not thumb.exists():
+        raise HTTPException(status_code=404, detail="Thumbnail not found.")
+    return FileResponse(thumb, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/api/bookmarks")

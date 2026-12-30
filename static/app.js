@@ -51,6 +51,8 @@ const el = {
   browsePdfBtn: document.getElementById("browsePdfBtn"),
   loadedPdfTitle: document.getElementById("loadedPdfTitle"),
   loadedPdfSub: document.getElementById("loadedPdfSub"),
+  uploadedPdfThumb: document.getElementById("uploadedPdfThumb"),
+  pdfDropIcon: document.getElementById("pdfDropIcon"),
 
   kpiPages: document.getElementById("kpiPages"),
   kpiChunks: document.getElementById("kpiChunks"),
@@ -615,10 +617,60 @@ el.dictLookupInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); lookupWord(el.dictLookupInput.value); }
 });
 
-// Resource Card Builder
+// Resource Card Builder (with real YouTube/GitHub thumbnails & crisp doc covers)
+function buildDocCover(item) {
+  const cov = document.createElement("div");
+  cov.className = `res-doc-cover${item.kind === "news" ? " is-news" : ""}`;
+  const kindLabel =
+    item.kind === "paper" ? "PDF PAPER"
+    : item.kind === "github" ? "GITHUB REPO"
+    : item.kind === "youtube" ? "YOUTUBE"
+    : "NEWS";
+  cov.innerHTML = `
+    <div class="res-doc-cover-top">
+      <span>${(item.source || kindLabel).toUpperCase()}</span>
+      <span>${kindLabel}</span>
+    </div>
+    <div class="res-doc-cover-title"></div>
+    <div class="res-doc-cover-foot">${item.published || item.venue || ""}</div>
+  `;
+  cov.querySelector(".res-doc-cover-title").textContent = item.title;
+  return cov;
+}
+
 function makeResourceCard(item) {
   const card = document.createElement("div");
   card.className = "res-card";
+
+  // Thumbnail header for YouTube, GitHub & all Documents/News
+  const thumbWrap = document.createElement("div");
+  thumbWrap.className = "res-thumb-wrap";
+  if (item.thumbnail_url) {
+    const img = document.createElement("img");
+    img.className = "res-thumb";
+    img.loading = "lazy";
+    img.src = item.thumbnail_url;
+    img.alt = item.title;
+    img.onerror = () => {
+      thumbWrap.innerHTML = "";
+      thumbWrap.appendChild(buildDocCover(item));
+    };
+    thumbWrap.appendChild(img);
+  } else {
+    thumbWrap.appendChild(buildDocCover(item));
+  }
+  if (item.url || item.pdf_url) {
+    thumbWrap.style.cursor = "pointer";
+    thumbWrap.addEventListener("click", () => {
+      if (item.pdf_url) {
+        openPdfViewer({ id: item.id, title: item.title, url: item.url, pdfUrl: item.pdf_url, isRemote: true });
+      } else if (item.url) {
+        window.open(item.url, "_blank", "noopener");
+      }
+    });
+  }
+  card.appendChild(thumbWrap);
+
   const top = document.createElement("div");
   top.className = "res-top";
   const badge = document.createElement("span");
@@ -952,6 +1004,11 @@ function applyPaperPayload(data) {
   const rv = data.review || {};
   el.loadedPdfTitle.textContent = data.filename || rv.title;
   el.loadedPdfSub.textContent = `${rv.page_count} pages · ${rv.chunk_count} chunks · ${rv.total_words.toLocaleString()} words · ${data.total_resources} live references & news (${data.elapsed_ms} ms)`;
+  if (data.thumbnail_url && el.uploadedPdfThumb && el.pdfDropIcon) {
+    el.uploadedPdfThumb.src = `${data.thumbnail_url}?_=${Date.now()}`;
+    el.uploadedPdfThumb.classList.remove("hidden");
+    el.pdfDropIcon.classList.add("hidden");
+  }
 
   el.kpiPages.textContent = String(rv.page_count || 0);
   el.kpiChunks.textContent = String(rv.chunk_count || 0);

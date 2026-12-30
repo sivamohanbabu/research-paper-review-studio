@@ -292,6 +292,7 @@ async def search_github_repos(query: str, max_results: int = 15) -> List[dict]:
                     "abstract": desc[:380] or f"Open-source {lang} repository with {stars:,} stars.",
                     "url": link,
                     "pdf_url": "",
+                    "thumbnail_url": f"https://opengraph.githubassets.com/1/{name}",
                     "source": "GitHub",
                     "kind": "github",
                 })
@@ -362,6 +363,7 @@ async def search_youtube_videos(query: str, max_results: int = 12) -> List[dict]
                                 "abstract": " · ".join(x for x in (view_text, snip) if x)[:360] or "Watch video on YouTube.",
                                 "url": f"https://www.youtube.com/watch?v={vid}",
                                 "pdf_url": "",
+                                "thumbnail_url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
                                 "source": "YouTube",
                                 "kind": "youtube",
                             })

@@ -57,9 +57,18 @@ const el = {
   kpiResources: document.getElementById("kpiResources"),
 
   audioBar: document.getElementById("audioBar"),
+  audioStatePill: document.getElementById("audioStatePill"),
   audioLabel: document.getElementById("audioLabel"),
   audioPlayer: document.getElementById("audioPlayer"),
   audioDownloadBtn: document.getElementById("audioDownloadBtn"),
+  audioProgressFill: document.getElementById("audioProgressFill"),
+  audioMetricPct: document.getElementById("audioMetricPct"),
+  audioMetricElapsed: document.getElementById("audioMetricElapsed"),
+  audioMetricDuration: document.getElementById("audioMetricDuration"),
+  audioMetricSize: document.getElementById("audioMetricSize"),
+  audioMetricCache: document.getElementById("audioMetricCache"),
+  audioMetricVoice: document.getElementById("audioMetricVoice"),
+  audioMetricAgent: document.getElementById("audioMetricAgent"),
   agentReportCard: document.getElementById("agentReportCard"),
   agentPassPill: document.getElementById("agentPassPill"),
   agentSummaryLine: document.getElementById("agentSummaryLine"),
@@ -236,14 +245,55 @@ function renderAgentReport(report) {
   el.agentReportCard.classList.remove("hidden");
 }
 
-// Optional Audio Synthesis (with Free Pronunciation Fix & Auto-Translate)
+let audioTimerId = null;
+
+function fmtAudioSec(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "—";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function fmtAudioBytes(bytes) {
+  if (!bytes) return "—";
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+// Optional Audio Synthesis (with Free Pronunciation Fix, Auto-Translate & Live Metrics)
 async function playAudioText(text, label) {
   if (!text || !text.trim()) return;
+  if (audioTimerId) { clearInterval(audioTimerId); audioTimerId = null; }
   const targetLocale = el.langSelect?.value || "en-IN";
   const autoTr = Boolean(el.autoTranslateToggle?.checked);
-  setStatus("busy", autoTr ? `Translating & speaking (${targetLocale})…` : "Generating audio…");
+  const t0 = performance.now();
+  let simPct = 8;
+
   el.audioBar.classList.remove("hidden");
-  el.audioLabel.textContent = `Synthesizing: ${label}`;
+  el.audioStatePill.className = "audio-state-pill";
+  el.audioStatePill.textContent = autoTr ? "TRANSLATING" : "SYNTHESIZING";
+  el.audioLabel.textContent = label;
+  el.audioProgressFill.style.width = `${simPct}%`;
+  el.audioMetricPct.textContent = `${simPct}%`;
+  el.audioMetricElapsed.textContent = "0.00s";
+  el.audioMetricDuration.textContent = "—";
+  el.audioMetricSize.textContent = "—";
+  el.audioMetricCache.textContent = "—";
+  el.audioMetricVoice.textContent = el.voiceSelect.value || "—";
+  el.audioMetricAgent.textContent = "checking…";
+  setStatus("busy", autoTr ? `Translating & speaking (${targetLocale})…` : "Generating audio…");
+
+  audioTimerId = setInterval(() => {
+    const elapsed = (performance.now() - t0) / 1000;
+    simPct = Math.min(90, simPct + (simPct < 55 ? 7 : 2.5));
+    const rounded = Math.round(simPct);
+    el.audioProgressFill.style.width = `${rounded}%`;
+    el.audioMetricPct.textContent = `${rounded}%`;
+    el.audioMetricElapsed.textContent = `${elapsed.toFixed(2)}s`;
+    if (autoTr && elapsed > 0.7 && el.audioStatePill.textContent === "TRANSLATING") {
+      el.audioStatePill.textContent = "SYNTHESIZING";
+    }
+  }, 150);
+
   try {
     const res = await fetch("/api/audio", {
       method: "POST",
@@ -259,24 +309,60 @@ async function playAudioText(text, label) {
       }),
     });
     if (!res.ok) throw new Error((await res.json())?.detail || "Audio failed");
+
     const usedVoice = res.headers.get("X-Voice-Used") || el.voiceSelect.value;
+    const isHit = res.headers.get("X-Cache-Hit") === "true";
+    const passRate = res.headers.get("X-Agent-Pass-Rate") || "100";
+    const tokCount = res.headers.get("X-Agent-Tokens") || "0";
+
     if (el.agentReportCard && res.headers.get("X-Agent-Tokens")) {
-      el.agentPassPill.textContent = `${res.headers.get("X-Agent-Passed") === "true" ? "✓ VERIFIED" : "⚠ CHECK"} · ${res.headers.get("X-Agent-Pass-Rate")}% PASS`;
+      el.agentPassPill.textContent = `${res.headers.get("X-Agent-Passed") === "true" ? "✓ VERIFIED" : "⚠ CHECK"} · ${passRate}% PASS`;
       el.agentSummaryLine.textContent =
-        `Voice: ${usedVoice} · Tokens tested: ${res.headers.get("X-Agent-Tokens")} · ` +
+        `Voice: ${usedVoice} · Tokens tested: ${tokCount} · ` +
         `Native words: ${res.headers.get("X-Agent-Native-Words")} · English/Tech: ${res.headers.get("X-Agent-Tech-Terms")} · ` +
         `Issues: ${res.headers.get("X-Agent-Issues")} · Bookish→English fixes: ${res.headers.get("X-Agent-Mix-Restored")}`;
       el.agentReportCard.classList.remove("hidden");
     }
+
     const blob = await res.blob();
+    const totalSec = (performance.now() - t0) / 1000;
+    if (audioTimerId) { clearInterval(audioTimerId); audioTimerId = null; }
+
     const url = URL.createObjectURL(blob);
     el.audioPlayer.src = url;
     el.audioDownloadBtn.href = url;
     el.audioDownloadBtn.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}_${targetLocale}.mp3`;
-    el.audioLabel.textContent = `${label} · ${usedVoice}`;
+
+    el.audioStatePill.className = "audio-state-pill is-ready";
+    el.audioStatePill.textContent = "READY";
+    el.audioProgressFill.style.width = "100%";
+    el.audioMetricPct.textContent = "100%";
+    el.audioMetricElapsed.textContent = `${totalSec.toFixed(2)}s`;
+    el.audioMetricSize.textContent = fmtAudioBytes(blob.size);
+    el.audioMetricCache.textContent = isHit ? "CACHE HIT" : "FRESH";
+    el.audioMetricVoice.textContent = usedVoice;
+    el.audioMetricAgent.textContent = `${passRate}% (${tokCount} tok)`;
+    el.audioLabel.textContent = label;
+
+    el.audioPlayer.onloadedmetadata = () => {
+      el.audioMetricDuration.textContent = fmtAudioSec(el.audioPlayer.duration);
+    };
+    el.audioPlayer.ontimeupdate = () => {
+      if (el.audioPlayer.duration > 0) {
+        const playPct = Math.round((el.audioPlayer.currentTime / el.audioPlayer.duration) * 100);
+        el.audioProgressFill.style.width = `${playPct}%`;
+        el.audioMetricDuration.textContent = `${fmtAudioSec(el.audioPlayer.currentTime)} / ${fmtAudioSec(el.audioPlayer.duration)}`;
+      }
+    };
+
     await el.audioPlayer.play().catch(() => {});
-    setStatus("ok", "Audio ready");
+    setStatus("ok", `Audio READY (${totalSec.toFixed(2)}s · ${fmtAudioBytes(blob.size)})`);
   } catch (err) {
+    if (audioTimerId) { clearInterval(audioTimerId); audioTimerId = null; }
+    el.audioStatePill.className = "audio-state-pill is-err";
+    el.audioStatePill.textContent = "ERROR";
+    el.audioProgressFill.style.width = "0%";
+    el.audioMetricPct.textContent = "0%";
     setStatus("err", "Audio error");
     toast(`Audio error: ${err.message}`);
   }

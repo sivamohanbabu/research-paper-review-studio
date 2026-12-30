@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.7" />
 </head>
 <body>
   <div class="app-shell">
@@ -163,11 +163,26 @@
           <div class="kpi"><span class="kpi-label">Resources Found</span><span class="kpi-value" id="kpiResources">0</span></div>
         </div>
 
-        <!-- Optional Audio Player Bar -->
+        <!-- Optional Audio Player Bar with Live Progress & Metrics -->
         <div class="audio-bar hidden" id="audioBar">
-          <span class="audio-label" id="audioLabel">Ready to read…</span>
-          <audio id="audioPlayer" controls></audio>
-          <a class="btn-secondary btn-sm" id="audioDownloadBtn" href="#" download="scholarstudio_audio.mp3">MP3</a>
+          <div class="audio-bar-top">
+            <span class="audio-state-pill" id="audioStatePill">IDLE</span>
+            <span class="audio-label" id="audioLabel">Ready to read…</span>
+            <audio id="audioPlayer" controls></audio>
+            <a class="btn-secondary btn-sm" id="audioDownloadBtn" href="#" download="scholarstudio_audio.mp3">MP3</a>
+          </div>
+          <div class="audio-progress-track">
+            <div class="audio-progress-fill" id="audioProgressFill"></div>
+          </div>
+          <div class="audio-metrics-row">
+            <span>Progress: <strong id="audioMetricPct">0%</strong></span>
+            <span>Elapsed: <strong id="audioMetricElapsed">0.00s</strong></span>
+            <span>Duration: <strong id="audioMetricDuration">—</strong></span>
+            <span>Size: <strong id="audioMetricSize">—</strong></span>
+            <span>Cache: <strong id="audioMetricCache">—</strong></span>
+            <span>Voice: <strong id="audioMetricVoice">—</strong></span>
+            <span>Agent: <strong id="audioMetricAgent">—</strong></span>
+          </div>
         </div>
 
         <!-- Single Verification Agent Report (Bilingual Mix + Tokens + Pronunciation) -->
@@ -312,6 +327,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.6"></script>
+  <script type="module" src="/static/app.js?v=1.7"></script>
 </body>
 </html>

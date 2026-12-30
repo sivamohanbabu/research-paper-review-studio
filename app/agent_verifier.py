@@ -124,6 +124,19 @@ _STRAY_LATEX_RE = re.compile(r"\\(?:cite|ref|label|eqref|textbf|textit|emph)\{[^
 _GLUED_FOOTNOTE_RE = re.compile(r"([A-Za-z]{4,})(\d{1,2})\b")
 _EMPTY_PARENS_RE = re.compile(r"\(\s*[,;\s]*\)|\[\s*[,;\s]*\]")
 _MULTIPUNCT_RE = re.compile(r"([,.;])\s*[,.;]+")
+_ART_CODE_RE = re.compile(r"(?://\s*)?\b[A-Z]{2,5}-[A-Z]{2,5}-\d{1,5}\b\.?", re.IGNORECASE)
+_PUBLISHED_STAMP_RE = re.compile(
+    r"[·•|]?\s*(?:\d{1,2}\s+[A-Za-z\u0C00-\u0C7F\u0900-\u097F]+\s+\d{4}\s*(?:న\s*ప్రచురించబడింది|प्रकाशित|published)?|published\s*:?\s*\d{1,2}\s+[A-Za-z]+\s+\d{4})",
+    re.IGNORECASE,
+)
+_SERIES_PART_RE = re.compile(
+    r"(?:\bpart\s+\d+\s+of\s+\d+\b|\d+\s+లో\s+భాగం\s+\d+\.?|వెబ్\s+SaaS\s+కోసం\s+సమ్మతి\s+మ్యాప్\s+సిరీస్‌లో\s*\d+\s*లో\s*భాగం\s*\d+\.?)",
+    re.IGNORECASE,
+)
+_DUP_INTRO_RE = re.compile(
+    r"(?:(?:సులభమైన\s+భాషలో\s+చెప్పాలంటే|సాధారణ\s+పదాల్లో|In\s+simple\s+words|आसान\s+भाषा\s+में\s+समझें)[.:\s…]*){2,}",
+    re.IGNORECASE,
+)
 
 
 def clean_academic_noise_for_audio(text: str) -> Tuple[str, Dict[str, int]]:
@@ -146,7 +159,13 @@ def clean_academic_noise_for_audio(text: str) -> Tuple[str, Dict[str, int]]:
 
     s = _cnt(_URL_EMAIL_RE, " ", "urls_dois", s)
     s = _cnt(_DOI_ARXIV_RE, " ", "urls_dois", s)
+    s = _cnt(_ART_CODE_RE, " ", "noise_numbers", s)
+    s = _cnt(_PUBLISHED_STAMP_RE, " ", "boilerplate", s)
+    s = _cnt(_SERIES_PART_RE, " ", "boilerplate", s)
     s = _cnt(_BOILERPLATE_RE, " ", "boilerplate", s)
+    s = _DUP_INTRO_RE.sub(" ", s)
+    s = re.sub(r"//+", " ", s)
+    s = re.sub(r"[·•]+", " ", s)
     s = _cnt(_STRAY_LATEX_RE, " ", "citations", s)
     s = _cnt(_BRACKET_CITE_RE, " ", "citations", s)
     s = _cnt(_PAREN_ETAL_RE, " ", "citations", s)
@@ -425,9 +444,13 @@ def simplify_for_normal_learner(text: str, *, locale: str = "auto") -> dict:
     deduped: List[str] = []
     seen_heads = set()
     for cl in clauses:
+        # Strip stacked leading intro phrases from individual clauses
+        cl = re.sub(r"^(?:సులభమైన\s+భాషలో\s+చెప్పాలంటే|సాధారణ\s+పదాల్లో|In\s+simple\s+words|వారు\s+దానిని\s+ఎలా\s+రూపొందించారు)[.:\s…]*", "", cl, flags=re.IGNORECASE).strip()
+        if len(cl) < 10:
+            continue
         words = cl.lower().split()
-        head = " ".join(words[:4])
-        if len(words) >= 5 and head in seen_heads:
+        head = " ".join(words[:3])
+        if len(words) >= 4 and head in seen_heads:
             replacements += 1
             continue
         seen_heads.add(head)

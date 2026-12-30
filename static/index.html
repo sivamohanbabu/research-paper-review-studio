@@ -283,6 +283,23 @@
             <h2 id="reviewTitle">Structured Research Paper Review</h2>
             <span class="badge" id="reviewReadTime">0 min read</span>
           </div>
+          <!-- Local Zero-GPU Open RAG Box (Grounded Q&A over Uploaded Paper Chunks) -->
+          <div class="req-search-box" id="openRagBox">
+            <div class="search-row">
+              <input
+                type="search"
+                id="ragQuestionInput"
+                class="studio-input"
+                placeholder="Ask this paper anything using Open RAG (e.g. What is PCI DSS? How did they reduce latency?)..."
+              />
+              <button type="button" class="btn-primary btn-sm" id="ragAskBtn">Ask Open RAG</button>
+              <button type="button" class="btn-secondary btn-sm hidden" id="ragListenBtn">▶ Listen</button>
+            </div>
+            <div id="ragAnswerPanel" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+              <p id="ragAnswerText" dir="auto" style="margin:0;font-size:0.84rem;line-height:1.55;color:var(--text);font-weight:500;"></p>
+              <div class="chip-row" id="ragSourcesRow"></div>
+            </div>
+          </div>
           <div class="review-grid" id="reviewGrid">
             <div class="empty-state" style="grid-column:1/-1;">Upload a PDF or click <strong>Analyze &amp; Chunk This Paper</strong> inside the PDF viewer.</div>
           </div>
@@ -406,6 +423,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=2.5"></script>
+  <script type="module" src="/static/app.js?v=2.6"></script>
 </body>
 </html>

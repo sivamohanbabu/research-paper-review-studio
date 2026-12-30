@@ -110,6 +110,12 @@ const el = {
   reviewTitle: document.getElementById("reviewTitle"),
   reviewReadTime: document.getElementById("reviewReadTime"),
   reviewGrid: document.getElementById("reviewGrid"),
+  ragQuestionInput: document.getElementById("ragQuestionInput"),
+  ragAskBtn: document.getElementById("ragAskBtn"),
+  ragListenBtn: document.getElementById("ragListenBtn"),
+  ragAnswerPanel: document.getElementById("ragAnswerPanel"),
+  ragAnswerText: document.getElementById("ragAnswerText"),
+  ragSourcesRow: document.getElementById("ragSourcesRow"),
   chunkSearchInput: document.getElementById("chunkSearchInput"),
   chunkList: document.getElementById("chunkList"),
   referencesGrid: document.getElementById("referencesGrid"),
@@ -1129,6 +1135,60 @@ function renderChunks(filter = "") {
     el.chunkList.appendChild(row);
   }
 }
+
+let lastRagAnswer = "";
+
+el.ragAskBtn?.addEventListener("click", async () => {
+  const pid = state.currentPaper?.paper_id;
+  const q = (el.ragQuestionInput?.value || "").trim();
+  if (!pid) return toast("Upload or analyze a PDF paper first to use Open RAG.");
+  if (!q) return toast("Type a question for Open RAG.");
+  const loc = el.langSelect?.value || "te-IN";
+  el.ragAskBtn.disabled = true;
+  el.ragAskBtn.textContent = "Retrieving…";
+  try {
+    const r = await fetch("/api/rag/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        paper_id: pid,
+        question: q,
+        target_locale: loc,
+        simple_mode: Boolean(el.simpleModeToggle?.checked ?? true),
+        top_k: 4,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Open RAG failed");
+    lastRagAnswer = d.answer || "";
+    el.ragAnswerText.textContent = lastRagAnswer;
+    el.ragSourcesRow.innerHTML = "";
+    for (const sc of d.source_chunks || []) {
+      const sp = document.createElement("span");
+      sp.className = "badge";
+      sp.textContent = `Chunk #${sc.index} · p.${sc.page} (${sc.rag_score}%)`;
+      el.ragSourcesRow.appendChild(sp);
+    }
+    el.ragAnswerPanel.classList.remove("hidden");
+    el.ragListenBtn.classList.remove("hidden");
+    if (d.agent_report) renderAgentReport(d.agent_report);
+    toast(`Open RAG answered from ${(d.source_chunks || []).length} grounded chunks (${loc})!`);
+  } catch (err) {
+    toast(`Open RAG error: ${err.message}`);
+  } finally {
+    el.ragAskBtn.disabled = false;
+    el.ragAskBtn.textContent = "Ask Open RAG";
+  }
+});
+
+el.ragQuestionInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); el.ragAskBtn?.click(); }
+});
+
+el.ragListenBtn?.addEventListener("click", () => {
+  if (!lastRagAnswer) return;
+  playAudioText(lastRagAnswer, `Open RAG Answer (${el.langSelect?.value || "te-IN"})`);
+});
 
 el.chunkSearchInput.addEventListener("input", () => renderChunks(el.chunkSearchInput.value));
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -27,6 +28,7 @@ from .paper_engine import (
 from .research_search import gather_resources, lookup_dictionary_word
 from .tts_audio import AudioReader, LANGUAGES, READER_VOICES
 from .translator import FreeTranslator
+from .open_rag import build_grounded_answer, retrieve_top_chunks
 from .agent_verifier import (
     ALL_ENGLISH_TERMS,
     rephrase_child_friendly,
@@ -120,6 +122,14 @@ class VerifyAgentRequest(BaseModel):
     pronunciation_fix: bool = True
 
 
+class RagAskRequest(BaseModel):
+    paper_id: str
+    question: str
+    target_locale: str = "te-IN"
+    simple_mode: bool = True
+    top_k: int = Field(default=4, ge=1, le=8)
+
+
 # ---------- Core Endpoints ----------
 
 @app.get("/api/health")
@@ -168,6 +178,37 @@ async def api_explain_kid(req: VerifyAgentRequest) -> dict:
     kid = rephrase_child_friendly(req.text, locale=req.locale)
     report = run_verification_agent(kid["kid_text"], locale=kid["locale"], pronunciation_fix=req.pronunciation_fix)
     return {**kid, "agent_report": report}
+
+
+@app.post("/api/rag/ask")
+async def api_rag_ask(req: RagAskRequest) -> dict:
+    """Zero-GPU Open RAG (BM25 + TF-IDF) over uploaded paper chunks with clean Telugu/Indic translation."""
+    rec = PAPERS.get(req.paper_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Upload or analyze a PDF paper first to use Open RAG.")
+    chunks = (rec.get("data") or {}).get("chunks") or []
+    retrieved = retrieve_top_chunks(chunks, req.question, top_k=req.top_k)
+    en_answer = build_grounded_answer(req.question, retrieved, max_sentences=4)
+    if req.simple_mode:
+        en_answer = simplify_for_normal_learner(en_answer, locale="en-IN")["simple_text"]
+        en_answer = re.sub(r"^In simple words:\s*", "", en_answer).strip()
+
+    final_answer = en_answer
+    if req.target_locale and req.target_locale not in ("en-IN", "en-US", "en-GB"):
+        final_answer, _ = await translator.translate(en_answer, req.target_locale, "en-IN")
+        if req.simple_mode:
+            final_answer = simplify_for_normal_learner(final_answer, locale=req.target_locale)["simple_text"]
+
+    report = run_verification_agent(final_answer, locale=req.target_locale, pronunciation_fix=True)
+    return {
+        "paper_id": req.paper_id,
+        "question": req.question,
+        "target_locale": req.target_locale,
+        "answer": report["display_text"],
+        "spoken_answer": report["spoken_text"],
+        "source_chunks": retrieved,
+        "agent_report": report,
+    }
 
 
 @app.get("/api/search")
@@ -360,12 +401,13 @@ async def delete_bookmark(bookmark_id: str) -> dict:
 async def generate_audio(req: AudioRequest) -> FileResponse:
     try:
         text_to_speak = req.text
-        if req.simple_mode:
-            text_to_speak = simplify_for_normal_learner(text_to_speak, locale="auto")["simple_text"]
         if req.auto_translate and req.target_locale and req.target_locale not in ("en-IN", "en-US", "en-GB"):
+            # Translate FIRST, then simplify ONCE (never stack double intros!)
             text_to_speak, _ = await translator.translate(text_to_speak, req.target_locale, "auto")
             if req.simple_mode:
                 text_to_speak = simplify_for_normal_learner(text_to_speak, locale=req.target_locale)["simple_text"]
+        elif req.simple_mode:
+            text_to_speak = simplify_for_normal_learner(text_to_speak, locale="auto")["simple_text"]
         # Single governing Verification Agent checks natural bilingual mix, tokens & pronunciation
         agent = run_verification_agent(
             text_to_speak,

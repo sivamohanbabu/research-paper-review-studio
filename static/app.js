@@ -2,6 +2,9 @@
 
 const state = {
   bookmarks: [],
+  languages: [],
+  voices: [],
+  selectedLocale: "en-IN",
   activePdf: null,       // { id, title, url, pdfUrl, remotePdfUrl, source }
   currentPaper: null,    // full uploaded/analyzed payload
   references: [],
@@ -20,12 +23,16 @@ const el = {
   bookmarkBadge: document.getElementById("bookmarkBadge"),
   bookmarksList: document.getElementById("bookmarksList"),
 
+  langSelect: document.getElementById("langSelect"),
   voiceSelect: document.getElementById("voiceSelect"),
+  pronFixToggle: document.getElementById("pronFixToggle"),
+  autoTranslateToggle: document.getElementById("autoTranslateToggle"),
   rateSlider: document.getElementById("rateSlider"),
   rateVal: document.getElementById("rateVal"),
   pitchSlider: document.getElementById("pitchSlider"),
   pitchVal: document.getElementById("pitchVal"),
   readReviewBtn: document.getElementById("readReviewBtn"),
+  translateReviewBtn: document.getElementById("translateReviewBtn"),
 
   dictLookupInput: document.getElementById("dictLookupInput"),
   dictLookupBtn: document.getElementById("dictLookupBtn"),
@@ -118,25 +125,54 @@ function syncSliders() {
 el.rateSlider.addEventListener("input", syncSliders);
 el.pitchSlider.addEventListener("input", syncSliders);
 
-// Voices
+// Languages & Voices (All 10 Indian Languages + US/UK English = 25 Free Neural Voices)
+function populateVoicesForLocale(locale) {
+  state.selectedLocale = locale;
+  const list = state.voices.filter((v) => v.locale === locale);
+  const shown = list.length ? list : state.voices;
+  el.voiceSelect.innerHTML = "";
+  for (const v of shown) {
+    const opt = document.createElement("option");
+    opt.value = v.id;
+    opt.textContent = `${v.name} (${v.gender} · ${v.locale})`;
+    el.voiceSelect.appendChild(opt);
+  }
+  if (el.autoTranslateToggle) {
+    el.autoTranslateToggle.checked = !["en-IN", "en-US", "en-GB"].includes(locale);
+  }
+}
+
 async function loadVoices() {
   try {
     const r = await fetch("/api/voices");
     const d = await r.json();
-    el.voiceSelect.innerHTML = "";
-    for (const v of d.voices || []) {
-      const opt = document.createElement("option");
-      opt.value = v.id;
-      opt.textContent = `${v.name} (${v.gender} · ${v.locale})`;
-      el.voiceSelect.appendChild(opt);
+    state.languages = d.languages || [];
+    state.voices = d.voices || [];
+    if (el.langSelect) {
+      el.langSelect.innerHTML = "";
+      for (const l of state.languages) {
+        const opt = document.createElement("option");
+        opt.value = l.locale;
+        opt.textContent = `${l.name} (${l.native}) — ${l.locale}`;
+        el.langSelect.appendChild(opt);
+      }
+      el.langSelect.value = "en-IN";
     }
+    populateVoicesForLocale("en-IN");
   } catch {}
 }
 
-// Optional Audio Synthesis
+el.langSelect?.addEventListener("change", () => {
+  populateVoicesForLocale(el.langSelect.value);
+  toast(`Voice switched to ${el.langSelect.options[el.langSelect.selectedIndex].text}`);
+});
+
+// Optional Audio Synthesis (with Free Pronunciation Fix & Auto-Translate)
 async function playAudioText(text, label) {
   if (!text || !text.trim()) return;
-  setStatus("busy", "Generating audio…");
+  const targetLocale = el.langSelect?.value || "en-IN";
+  const autoTr = Boolean(el.autoTranslateToggle?.checked);
+  setStatus("busy", autoTr ? `Translating & speaking (${targetLocale})…` : "Generating audio…");
   el.audioBar.classList.remove("hidden");
   el.audioLabel.textContent = `Synthesizing: ${label}`;
   try {
@@ -146,17 +182,21 @@ async function playAudioText(text, label) {
       body: JSON.stringify({
         text: text.slice(0, 3200),
         voice: el.voiceSelect.value || "en-IN-NeerjaExpressiveNeural",
+        target_locale: targetLocale,
+        auto_translate: autoTr,
+        pronunciation_fix: Boolean(el.pronFixToggle?.checked ?? true),
         rate_percent: Number(el.rateSlider.value),
         pitch_hz: Number(el.pitchSlider.value),
       }),
     });
     if (!res.ok) throw new Error((await res.json())?.detail || "Audio failed");
+    const usedVoice = res.headers.get("X-Voice-Used") || el.voiceSelect.value;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     el.audioPlayer.src = url;
     el.audioDownloadBtn.href = url;
-    el.audioDownloadBtn.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}.mp3`;
-    el.audioLabel.textContent = label;
+    el.audioDownloadBtn.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}_${targetLocale}.mp3`;
+    el.audioLabel.textContent = `${label} · ${usedVoice}`;
     await el.audioPlayer.play().catch(() => {});
     setStatus("ok", "Audio ready");
   } catch (err) {
@@ -164,6 +204,36 @@ async function playAudioText(text, label) {
     toast(`Audio error: ${err.message}`);
   }
 }
+
+el.translateReviewBtn?.addEventListener("click", async () => {
+  const rv = state.currentPaper?.review;
+  const loc = el.langSelect?.value || "te-IN";
+  if (!rv) return;
+  el.translateReviewBtn.disabled = true;
+  el.translateReviewBtn.textContent = "Translating…";
+  try {
+    const [sumR, methR, findR, conR] = await Promise.all([
+      fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rv.summary || "", target_locale: loc }) }).then((r) => r.json()),
+      fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rv.methodology || "", target_locale: loc }) }).then((r) => r.json()),
+      fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rv.key_findings || "", target_locale: loc }) }).then((r) => r.json()),
+      fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: rv.conclusion || "", target_locale: loc }) }).then((r) => r.json()),
+    ]);
+    el.reviewGrid.innerHTML = `
+      <div class="review-box review-box-wide"><h3>Executive Summary (${loc})</h3><p>${sumR.translated_text || ""}</p></div>
+      <div class="review-box"><h3>Methodology (${loc})</h3><p>${methR.translated_text || ""}</p></div>
+      <div class="review-box"><h3>Key Findings (${loc})</h3><p>${findR.translated_text || ""}</p></div>
+      <div class="review-box"><h3>Conclusion (${loc})</h3><p>${conR.translated_text || ""}</p></div>
+      <div class="review-box"><h3>Limitations</h3><p>${rv.limitations || ""}</p></div>
+    `;
+    switchTab("review");
+    toast(`Translated review to ${loc} (AI/tech terms kept in English)!`);
+  } catch (err) {
+    toast(`Translate error: ${err.message}`);
+  } finally {
+    el.translateReviewBtn.disabled = false;
+    el.translateReviewBtn.textContent = "Translate Review to Selected Language";
+  }
+});
 
 el.readReviewBtn.addEventListener("click", () => {
   const rv = state.currentPaper?.review;
@@ -519,6 +589,7 @@ function applyPaperPayload(data) {
   el.kpiWords.textContent = (rv.total_words || 0).toLocaleString();
   el.kpiTokens.textContent = (rv.est_tokens || 0).toLocaleString();
   el.readReviewBtn.disabled = false;
+  if (el.translateReviewBtn) el.translateReviewBtn.disabled = false;
 
   el.reviewTitle.textContent = rv.title || "Research Paper Review";
   el.reviewReadTime.textContent = `${rv.read_minutes || 0} min read`;

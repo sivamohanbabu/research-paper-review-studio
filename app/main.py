@@ -25,15 +25,17 @@ from .paper_engine import (
     extract_pdf_pages,
 )
 from .research_search import gather_resources, lookup_dictionary_word
-from .tts_audio import AudioReader, READER_VOICES
+from .tts_audio import AudioReader, LANGUAGES, READER_VOICES
+from .translator import FreeTranslator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 CACHE_DIR = BASE_DIR / ".cache"
 PAPERS_DIR = CACHE_DIR / "papers"
 AUDIO_DIR = CACHE_DIR / "audio"
+TRANS_DIR = CACHE_DIR / "translations"
 BOOKMARKS_FILE = CACHE_DIR / "bookmarks.json"
-for d in (PAPERS_DIR, AUDIO_DIR):
+for d in (PAPERS_DIR, AUDIO_DIR, TRANS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
@@ -50,6 +52,7 @@ app.add_middleware(
 )
 
 audio_reader = AudioReader(AUDIO_DIR)
+translator = FreeTranslator(TRANS_DIR)
 PAPERS: Dict[str, dict] = {}
 
 
@@ -89,8 +92,17 @@ class AnalyzeRemotePdfRequest(BaseModel):
 class AudioRequest(BaseModel):
     text: str
     voice: str = "en-IN-NeerjaExpressiveNeural"
+    target_locale: str = "en-IN"
+    auto_translate: bool = False
+    pronunciation_fix: bool = True
     rate_percent: int = Field(default=-10, ge=-40, le=60)
     pitch_hz: int = Field(default=-2, ge=-30, le=30)
+
+
+class TranslateRequest(BaseModel):
+    text: str
+    target_locale: str = "te-IN"
+    source_locale: str = "auto"
 
 
 # ---------- Core Endpoints ----------
@@ -108,7 +120,17 @@ async def health() -> dict:
 
 @app.get("/api/voices")
 async def list_voices() -> dict:
-    return {"voices": READER_VOICES}
+    return {"languages": LANGUAGES, "voices": READER_VOICES}
+
+
+@app.post("/api/translate")
+async def api_translate(req: TranslateRequest) -> dict:
+    translated, hit = await translator.translate(req.text, req.target_locale, req.source_locale)
+    return {
+        "target_locale": req.target_locale,
+        "cache_hit": hit,
+        "translated_text": translated,
+    }
 
 
 @app.get("/api/search")
@@ -266,18 +288,27 @@ async def delete_bookmark(bookmark_id: str) -> dict:
 @app.post("/api/audio")
 async def generate_audio(req: AudioRequest) -> FileResponse:
     try:
-        mp3_path, hit = await audio_reader.synthesize(
-            req.text,
+        text_to_speak = req.text
+        if req.auto_translate and req.target_locale and req.target_locale not in ("en-IN", "en-US", "en-GB"):
+            text_to_speak, _ = await translator.translate(text_to_speak, req.target_locale, "auto")
+        mp3_path, hit, used_voice, _spoken = await audio_reader.synthesize(
+            text_to_speak,
             voice=req.voice,
             rate_percent=req.rate_percent,
             pitch_hz=req.pitch_hz,
+            pronunciation_fix=req.pronunciation_fix,
+            auto_match_language=True,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {exc}")
     return FileResponse(
         mp3_path,
         media_type="audio/mpeg",
-        headers={"X-Cache-Hit": "true" if hit else "false", "Cache-Control": "no-store"},
+        headers={
+            "X-Cache-Hit": "true" if hit else "false",
+            "X-Voice-Used": used_voice,
+            "Cache-Control": "no-store",
+        },
     )
 
 

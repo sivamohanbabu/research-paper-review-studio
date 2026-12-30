@@ -39,14 +39,18 @@
     <main class="workspace">
       <!-- Sticky Left Control Rail (Monochrome Black Theme) -->
       <aside class="control-rail">
-        <!-- Audio Reader Settings (Optional) -->
+        <!-- Audio Reader Settings (Free Multilingual + Accurate Pronunciation) -->
         <section class="panel">
           <div class="panel-head">
-            <h2>Optional Audio Reader</h2>
-            <span class="badge badge-dark">edge-tts</span>
+            <h2>Multilingual Audio Reader</h2>
+            <span class="badge badge-dark">12 Locales · Free</span>
           </div>
           <div class="select-group">
-            <label class="select-label" for="voiceSelect">Narrator Voice</label>
+            <label class="select-label" for="langSelect">1. Language (All 10 Indian + EN)</label>
+            <select id="langSelect" class="studio-select"></select>
+          </div>
+          <div class="select-group">
+            <label class="select-label" for="voiceSelect">2. Narrator Voice</label>
             <select id="voiceSelect" class="studio-select"></select>
           </div>
           <div class="slider-group">
@@ -63,9 +67,22 @@
             </div>
             <input type="range" id="pitchSlider" min="-15" max="15" step="1" value="-2" />
           </div>
-          <button type="button" class="btn-primary btn-full" id="readReviewBtn" disabled>
-            Listen to Paper Review
-          </button>
+          <label class="select-label" style="display:flex;align-items:center;gap:7px;cursor:pointer;margin-bottom:6px;">
+            <input type="checkbox" id="pronFixToggle" checked style="accent-color:#09090b;" />
+            <span>Accurate pronunciation (AI/tech + pauses)</span>
+          </label>
+          <label class="select-label" style="display:flex;align-items:center;gap:7px;cursor:pointer;margin-bottom:10px;">
+            <input type="checkbox" id="autoTranslateToggle" style="accent-color:#09090b;" />
+            <span>Auto-translate to selected language</span>
+          </label>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <button type="button" class="btn-primary btn-full" id="readReviewBtn" disabled>
+              Listen to Paper Review
+            </button>
+            <button type="button" class="btn-secondary btn-full btn-sm" id="translateReviewBtn" disabled>
+              Translate Review to Selected Language
+            </button>
+          </div>
         </section>
 
         <!-- Dictionary Quick Lookup -->
@@ -233,6 +250,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.0"></script>
+  <script type="module" src="/static/app.js?v=1.1"></script>
 </body>
 </html>

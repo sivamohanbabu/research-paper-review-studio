@@ -1,0 +1,633 @@
+// ScholarStudio — Monochrome Black Research Paper Review, PDF Viewer & Audio Studio
+
+const state = {
+  bookmarks: [],
+  activePdf: null,       // { id, title, url, pdfUrl, remotePdfUrl, source }
+  currentPaper: null,    // full uploaded/analyzed payload
+  references: [],
+  news: [],
+  featured: [],
+  chunks: [],
+  dictionary: [],
+  toastTimer: null,
+};
+
+const el = {
+  statusDot: document.getElementById("statusDot"),
+  statusText: document.getElementById("statusText"),
+  topBookmarkCount: document.getElementById("topBookmarkCount"),
+  topResourceCount: document.getElementById("topResourceCount"),
+  bookmarkBadge: document.getElementById("bookmarkBadge"),
+  bookmarksList: document.getElementById("bookmarksList"),
+
+  voiceSelect: document.getElementById("voiceSelect"),
+  rateSlider: document.getElementById("rateSlider"),
+  rateVal: document.getElementById("rateVal"),
+  pitchSlider: document.getElementById("pitchSlider"),
+  pitchVal: document.getElementById("pitchVal"),
+  readReviewBtn: document.getElementById("readReviewBtn"),
+
+  dictLookupInput: document.getElementById("dictLookupInput"),
+  dictLookupBtn: document.getElementById("dictLookupBtn"),
+  dictLookupResult: document.getElementById("dictLookupResult"),
+
+  searchForm: document.getElementById("searchForm"),
+  searchInput: document.getElementById("searchInput"),
+  searchBtn: document.getElementById("searchBtn"),
+  dropzone: document.getElementById("dropzone"),
+  pdfFileInput: document.getElementById("pdfFileInput"),
+  browsePdfBtn: document.getElementById("browsePdfBtn"),
+  loadedPdfTitle: document.getElementById("loadedPdfTitle"),
+  loadedPdfSub: document.getElementById("loadedPdfSub"),
+
+  kpiPages: document.getElementById("kpiPages"),
+  kpiChunks: document.getElementById("kpiChunks"),
+  kpiWords: document.getElementById("kpiWords"),
+  kpiTokens: document.getElementById("kpiTokens"),
+  kpiDict: document.getElementById("kpiDict"),
+  kpiResources: document.getElementById("kpiResources"),
+
+  audioBar: document.getElementById("audioBar"),
+  audioLabel: document.getElementById("audioLabel"),
+  audioPlayer: document.getElementById("audioPlayer"),
+  audioDownloadBtn: document.getElementById("audioDownloadBtn"),
+
+  pdfViewerCard: document.getElementById("pdfViewerCard"),
+  pdfViewerTitle: document.getElementById("pdfViewerTitle"),
+  pdfFrame: document.getElementById("pdfFrame"),
+  bookmarkActivePdfBtn: document.getElementById("bookmarkActivePdfBtn"),
+  analyzeRemotePdfBtn: document.getElementById("analyzeRemotePdfBtn"),
+  openPdfExternalBtn: document.getElementById("openPdfExternalBtn"),
+  closePdfViewerBtn: document.getElementById("closePdfViewerBtn"),
+
+  tabCountRes: document.getElementById("tabCountRes"),
+  tabCountChunks: document.getElementById("tabCountChunks"),
+  tabCountRefs: document.getElementById("tabCountRefs"),
+  tabCountDict: document.getElementById("tabCountDict"),
+  tabCountNews: document.getElementById("tabCountNews"),
+
+  resourcesMeta: document.getElementById("resourcesMeta"),
+  keywordChips: document.getElementById("keywordChips"),
+  allResourcesGrid: document.getElementById("allResourcesGrid"),
+  reviewTitle: document.getElementById("reviewTitle"),
+  reviewReadTime: document.getElementById("reviewReadTime"),
+  reviewGrid: document.getElementById("reviewGrid"),
+  chunkSearchInput: document.getElementById("chunkSearchInput"),
+  chunkList: document.getElementById("chunkList"),
+  referencesGrid: document.getElementById("referencesGrid"),
+  refsCountBadge: document.getElementById("refsCountBadge"),
+  dictGrid: document.getElementById("dictGrid"),
+  dictCountBadge: document.getElementById("dictCountBadge"),
+  newsGrid: document.getElementById("newsGrid"),
+  newsCountBadge: document.getElementById("newsCountBadge"),
+  toast: document.getElementById("toast"),
+};
+
+function toast(msg, ms = 3200) {
+  el.toast.textContent = msg;
+  el.toast.classList.remove("hidden");
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => el.toast.classList.add("hidden"), ms);
+}
+
+function setStatus(kind, text) {
+  el.statusDot.className = `dot ${kind === "busy" ? "dot-busy" : kind === "err" ? "dot-err" : "dot-ok"}`;
+  el.statusText.textContent = text;
+}
+
+function switchTab(name) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  ["resources", "review", "chunks", "references", "dictionary", "news"].forEach((t) => {
+    document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== name);
+  });
+}
+
+document.querySelectorAll(".tab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchTab(b.dataset.tab));
+});
+
+// Sliders
+function syncSliders() {
+  const r = Number(el.rateSlider.value);
+  const p = Number(el.pitchSlider.value);
+  el.rateVal.textContent = `${r >= 0 ? "+" : ""}${r}%`;
+  el.pitchVal.textContent = `${p >= 0 ? "+" : ""}${p}Hz`;
+}
+el.rateSlider.addEventListener("input", syncSliders);
+el.pitchSlider.addEventListener("input", syncSliders);
+
+// Voices
+async function loadVoices() {
+  try {
+    const r = await fetch("/api/voices");
+    const d = await r.json();
+    el.voiceSelect.innerHTML = "";
+    for (const v of d.voices || []) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = `${v.name} (${v.gender} · ${v.locale})`;
+      el.voiceSelect.appendChild(opt);
+    }
+  } catch {}
+}
+
+// Optional Audio Synthesis
+async function playAudioText(text, label) {
+  if (!text || !text.trim()) return;
+  setStatus("busy", "Generating audio…");
+  el.audioBar.classList.remove("hidden");
+  el.audioLabel.textContent = `Synthesizing: ${label}`;
+  try {
+    const res = await fetch("/api/audio", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: text.slice(0, 3200),
+        voice: el.voiceSelect.value || "en-IN-NeerjaExpressiveNeural",
+        rate_percent: Number(el.rateSlider.value),
+        pitch_hz: Number(el.pitchSlider.value),
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json())?.detail || "Audio failed");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    el.audioPlayer.src = url;
+    el.audioDownloadBtn.href = url;
+    el.audioDownloadBtn.download = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}.mp3`;
+    el.audioLabel.textContent = label;
+    await el.audioPlayer.play().catch(() => {});
+    setStatus("ok", "Audio ready");
+  } catch (err) {
+    setStatus("err", "Audio error");
+    toast(`Audio error: ${err.message}`);
+  }
+}
+
+el.readReviewBtn.addEventListener("click", () => {
+  const rv = state.currentPaper?.review;
+  if (!rv) return;
+  const full = `${rv.title}. Summary: ${rv.summary} Methodology: ${rv.methodology} Findings: ${rv.key_findings} Conclusion: ${rv.conclusion}`;
+  playAudioText(full, `Review — ${rv.title}`);
+});
+
+// Bookmarks
+async function loadBookmarks() {
+  try {
+    const r = await fetch("/api/bookmarks");
+    const d = await r.json();
+    state.bookmarks = d.items || [];
+    renderBookmarks();
+  } catch {}
+}
+
+function isBookmarked(id) {
+  return state.bookmarks.some((b) => b.id === id);
+}
+
+async function toggleBookmark(item) {
+  const id = item.id || item.title.slice(0, 32);
+  if (isBookmarked(id)) {
+    const r = await fetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: "DELETE" });
+    state.bookmarks = (await r.json()).items || [];
+    toast("Removed bookmark.");
+  } else {
+    const r = await fetch("/api/bookmarks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id,
+        title: item.title,
+        url: item.url || "",
+        pdf_url: item.pdf_url || "",
+        source: item.source || item.kind || "paper",
+        kind: item.kind || "paper",
+        note: "",
+      }),
+    });
+    state.bookmarks = (await r.json()).items || [];
+    toast("Saved to Bookmarks ★");
+  }
+  renderBookmarks();
+  renderAllResourceGrids();
+}
+
+function renderBookmarks() {
+  const n = state.bookmarks.length;
+  el.topBookmarkCount.textContent = String(n);
+  el.bookmarkBadge.textContent = `${n} saved`;
+  if (!n) {
+    el.bookmarksList.innerHTML = `<p class="bm-empty">No bookmarks yet. Click ☆ Bookmark on any paper, PDF, or news item.</p>`;
+    return;
+  }
+  el.bookmarksList.innerHTML = "";
+  for (const bm of state.bookmarks) {
+    const div = document.createElement("div");
+    div.className = "bm-item";
+    const t = document.createElement("div");
+    t.className = "bm-title";
+    t.textContent = bm.title;
+    t.addEventListener("click", () => {
+      if (bm.pdf_url) {
+        openPdfViewer({ id: bm.id, title: bm.title, url: bm.url, pdfUrl: bm.pdf_url, isRemote: !bm.pdf_url.startsWith("/api/") });
+      } else if (bm.url) {
+        window.open(bm.url, "_blank", "noopener");
+      }
+    });
+    const meta = document.createElement("div");
+    meta.className = "bm-meta";
+    const src = document.createElement("span");
+    src.textContent = `${bm.source || "saved"} · ${bm.saved_at || ""}`;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn-ghost btn-sm";
+    rm.style.padding = "1px 5px";
+    rm.textContent = "Remove";
+    rm.addEventListener("click", () => toggleBookmark(bm));
+    meta.append(src, rm);
+    div.append(t, meta);
+    el.bookmarksList.appendChild(div);
+  }
+}
+
+// Auto PDF Viewer
+function openPdfViewer({ id, title, url, pdfUrl, isRemote }) {
+  state.activePdf = { id, title, url, pdfUrl, isRemote };
+  el.pdfViewerTitle.textContent = `PDF Viewer — ${title}`;
+  const frameUrl = isRemote ? `/api/pdf-proxy?url=${encodeURIComponent(pdfUrl)}` : pdfUrl;
+  el.pdfFrame.src = frameUrl;
+  el.openPdfExternalBtn.href = url || pdfUrl;
+  el.analyzeRemotePdfBtn.hidden = !isRemote;
+  el.bookmarkActivePdfBtn.textContent = isBookmarked(id) ? "★ Bookmarked" : "☆ Bookmark PDF";
+  el.pdfViewerCard.classList.remove("hidden");
+  el.pdfViewerCard.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+el.closePdfViewerBtn.addEventListener("click", () => {
+  el.pdfViewerCard.classList.add("hidden");
+  el.pdfFrame.src = "about:blank";
+});
+
+el.bookmarkActivePdfBtn.addEventListener("click", () => {
+  if (!state.activePdf) return;
+  toggleBookmark({
+    id: state.activePdf.id,
+    title: state.activePdf.title,
+    url: state.activePdf.url,
+    pdf_url: state.activePdf.pdfUrl,
+    source: "PDF",
+    kind: "paper",
+  }).then(() => {
+    el.bookmarkActivePdfBtn.textContent = isBookmarked(state.activePdf.id) ? "★ Bookmarked" : "☆ Bookmark PDF";
+  });
+});
+
+el.analyzeRemotePdfBtn.addEventListener("click", async () => {
+  if (!state.activePdf?.isRemote) return;
+  setStatus("busy", "Downloading & chunking paper…");
+  el.analyzeRemotePdfBtn.disabled = true;
+  el.analyzeRemotePdfBtn.textContent = "Processing…";
+  try {
+    const res = await fetch("/api/analyze-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pdf_url: state.activePdf.pdfUrl, title: state.activePdf.title }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to analyze PDF");
+    applyPaperPayload(data);
+    switchTab("review");
+    toast(`Processed ${data.chunks.length} chunks + ${data.total_resources} live resources!`);
+  } catch (err) {
+    setStatus("err", "Analyze failed");
+    toast(`Error: ${err.message}`, 4500);
+  } finally {
+    el.analyzeRemotePdfBtn.disabled = false;
+    el.analyzeRemotePdfBtn.textContent = "Analyze & Chunk This Paper";
+  }
+});
+
+// Dictionary Lookup
+async function lookupWord(word) {
+  const clean = (word || "").trim();
+  if (!clean) return;
+  el.dictLookupResult.textContent = `Looking up "${clean}"…`;
+  try {
+    const r = await fetch(`/api/dictionary?word=${encodeURIComponent(clean)}`);
+    const d = await r.json();
+    el.dictLookupResult.innerHTML = `<strong>${d.word}</strong>${d.phonetic ? ` (${d.phonetic})` : ""}: ${d.definition}`;
+  } catch {
+    el.dictLookupResult.textContent = "Lookup failed.";
+  }
+}
+el.dictLookupBtn.addEventListener("click", () => lookupWord(el.dictLookupInput.value));
+el.dictLookupInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); lookupWord(el.dictLookupInput.value); }
+});
+
+// Resource Card Builder
+function makeResourceCard(item) {
+  const card = document.createElement("div");
+  card.className = "res-card";
+  const top = document.createElement("div");
+  top.className = "res-top";
+  const badge = document.createElement("span");
+  badge.className = item.kind === "paper" ? "badge badge-dark" : "badge";
+  badge.textContent = `${item.source || item.kind}${item.year ? ` · ${item.year}` : ""}`;
+  const cite = document.createElement("span");
+  cite.className = "mono";
+  cite.style.fontSize = "0.66rem";
+  cite.style.color = "var(--text-dim)";
+  if (item.citations != null && item.citations > 0) {
+    cite.textContent = item.kind === "paper" ? `${item.citations} cites` : `${item.citations} pts`;
+  }
+  top.append(badge, cite);
+
+  const title = document.createElement("h3");
+  title.className = "res-title";
+  title.textContent = item.title;
+
+  const meta = document.createElement("div");
+  meta.className = "res-meta";
+  meta.textContent = [item.authors, item.venue].filter(Boolean).join(" · ") || item.published || "";
+
+  const abs = document.createElement("p");
+  abs.className = "res-abs";
+  abs.textContent = item.abstract || "";
+
+  const actions = document.createElement("div");
+  actions.className = "res-actions";
+
+  if (item.pdf_url) {
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "btn-primary btn-sm";
+    viewBtn.textContent = "Read PDF";
+    viewBtn.addEventListener("click", () => {
+      openPdfViewer({ id: item.id, title: item.title, url: item.url, pdfUrl: item.pdf_url, isRemote: true });
+    });
+    actions.appendChild(viewBtn);
+  }
+  if (item.url) {
+    const link = document.createElement("a");
+    link.className = "btn-secondary btn-sm";
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Open ↗";
+    actions.appendChild(link);
+  }
+
+  const bmBtn = document.createElement("button");
+  bmBtn.type = "button";
+  bmBtn.className = "btn-secondary btn-sm";
+  bmBtn.textContent = isBookmarked(item.id) ? "★ Saved" : "☆ Bookmark";
+  bmBtn.addEventListener("click", () => toggleBookmark(item));
+  actions.appendChild(bmBtn);
+
+  const audioBtn = document.createElement("button");
+  audioBtn.type = "button";
+  audioBtn.className = "btn-ghost btn-sm";
+  audioBtn.textContent = "▶ Audio";
+  audioBtn.addEventListener("click", () => playAudioText(`${item.title}. ${item.abstract || ""}`, item.title));
+  actions.appendChild(audioBtn);
+
+  card.append(top, title, meta, abs, actions);
+  return card;
+}
+
+function renderAllResourceGrids() {
+  const total = state.references.length + state.news.length;
+  el.kpiResources.textContent = String(total);
+  el.topResourceCount.textContent = String(total);
+  el.tabCountRes.textContent = String(state.featured.length);
+  el.tabCountRefs.textContent = String(state.references.length);
+  el.tabCountNews.textContent = String(state.news.length);
+  el.refsCountBadge.textContent = `${state.references.length} papers`;
+  el.newsCountBadge.textContent = `${state.news.length} stories`;
+
+  el.allResourcesGrid.innerHTML = "";
+  const feat = state.featured.length ? state.featured : [...state.references, ...state.news];
+  if (feat.length) {
+    feat.forEach((it) => el.allResourcesGrid.appendChild(makeResourceCard(it)));
+  } else {
+    el.allResourcesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No resources loaded yet.</div>`;
+  }
+
+  el.referencesGrid.innerHTML = "";
+  state.references.forEach((it) => el.referencesGrid.appendChild(makeResourceCard(it)));
+
+  el.newsGrid.innerHTML = "";
+  state.news.forEach((it) => el.newsGrid.appendChild(makeResourceCard(it)));
+}
+
+function renderChunks(filter = "") {
+  const q = filter.trim().toLowerCase();
+  const list = state.chunks.filter(
+    (c) => !q || c.text.toLowerCase().includes(q) || c.section.toLowerCase().includes(q) || String(c.index).includes(q)
+  );
+  el.tabCountChunks.textContent = String(state.chunks.length);
+  el.chunkList.innerHTML = "";
+  if (!list.length) {
+    el.chunkList.innerHTML = `<div class="empty-state">No matching chunks.</div>`;
+    return;
+  }
+  for (const ch of list) {
+    const row = document.createElement("div");
+    row.className = "chunk-row";
+    const meta = document.createElement("div");
+    meta.className = "chunk-meta";
+    meta.innerHTML = `
+      <div class="chunk-tags">
+        <span class="badge badge-dark">Chunk #${ch.index}</span>
+        <span class="badge">${ch.section.toUpperCase()}</span>
+        <span class="badge">Page ${ch.page}</span>
+        <span class="mono" style="font-size:0.68rem;color:var(--text-dim);">${ch.word_count} words · ~${ch.est_tokens} tok</span>
+      </div>
+    `;
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "btn-secondary btn-sm";
+    play.textContent = "▶ Listen";
+    play.addEventListener("click", () => playAudioText(ch.text, `Chunk #${ch.index} (${ch.section})`));
+    meta.appendChild(play);
+
+    const p = document.createElement("p");
+    p.className = "chunk-text";
+    p.textContent = ch.text;
+    row.append(meta, p);
+    el.chunkList.appendChild(row);
+  }
+}
+
+el.chunkSearchInput.addEventListener("input", () => renderChunks(el.chunkSearchInput.value));
+
+function renderDictionary() {
+  el.tabCountDict.textContent = String(state.dictionary.length);
+  el.dictCountBadge.textContent = `${state.dictionary.length} terms`;
+  el.kpiDict.textContent = String(state.dictionary.length);
+  el.dictGrid.innerHTML = "";
+  for (const d of state.dictionary) {
+    const card = document.createElement("div");
+    card.className = "dict-card";
+    const head = document.createElement("div");
+    head.className = "dict-head";
+    const term = document.createElement("span");
+    term.className = "dict-term";
+    term.textContent = d.term;
+    const freq = document.createElement("span");
+    freq.className = "badge";
+    freq.textContent = `${d.count}×`;
+    head.append(term, freq);
+
+    const def = document.createElement("p");
+    def.className = "dict-def";
+    def.textContent = d.definition;
+
+    const ctx = document.createElement("p");
+    ctx.className = "dict-ctx";
+    ctx.textContent = d.context || "";
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-ghost btn-sm";
+    btn.style.alignSelf = "flex-start";
+    btn.style.padding = "2px 6px";
+    btn.textContent = "Lookup Live Definition";
+    btn.addEventListener("click", () => lookupWord(d.raw_term || d.term));
+
+    card.append(head, def, ctx, btn);
+    el.dictGrid.appendChild(card);
+  }
+}
+
+function applyPaperPayload(data) {
+  state.currentPaper = data;
+  state.chunks = data.chunks || [];
+  state.dictionary = data.dictionary || [];
+  state.references = data.references || [];
+  state.news = data.news || [];
+  state.featured = data.featured_resources || [];
+
+  const rv = data.review || {};
+  el.loadedPdfTitle.textContent = data.filename || rv.title;
+  el.loadedPdfSub.textContent = `${rv.page_count} pages · ${rv.chunk_count} chunks · ${rv.total_words.toLocaleString()} words · ${data.total_resources} live references & news (${data.elapsed_ms} ms)`;
+
+  el.kpiPages.textContent = String(rv.page_count || 0);
+  el.kpiChunks.textContent = String(rv.chunk_count || 0);
+  el.kpiWords.textContent = (rv.total_words || 0).toLocaleString();
+  el.kpiTokens.textContent = (rv.est_tokens || 0).toLocaleString();
+  el.readReviewBtn.disabled = false;
+
+  el.reviewTitle.textContent = rv.title || "Research Paper Review";
+  el.reviewReadTime.textContent = `${rv.read_minutes || 0} min read`;
+  el.reviewGrid.innerHTML = `
+    <div class="review-box review-box-wide"><h3>Executive Summary</h3><p>${rv.summary || ""}</p></div>
+    <div class="review-box"><h3>Methodology &amp; Architecture</h3><p>${rv.methodology || ""}</p></div>
+    <div class="review-box"><h3>Key Findings &amp; Results</h3><p>${rv.key_findings || ""}</p></div>
+    <div class="review-box"><h3>Conclusion</h3><p>${rv.conclusion || ""}</p></div>
+    <div class="review-box"><h3>Limitations</h3><p>${rv.limitations || ""}</p></div>
+  `;
+
+  el.keywordChips.innerHTML = "";
+  for (const kw of rv.keywords || []) {
+    const ch = document.createElement("button");
+    ch.type = "button";
+    ch.className = "chip";
+    ch.textContent = kw;
+    ch.addEventListener("click", () => {
+      el.searchInput.value = kw;
+      runSearch(kw);
+    });
+    el.keywordChips.appendChild(ch);
+  }
+
+  el.resourcesMeta.textContent = `Auto-fetched ${state.featured.length} featured (${state.references.length} papers + ${state.news.length} news) in ${data.elapsed_ms} ms`;
+
+  renderChunks();
+  renderDictionary();
+  renderAllResourceGrids();
+  openPdfViewer({ id: data.paper_id, title: rv.title || data.filename, url: data.pdf_url, pdfUrl: data.pdf_url, isRemote: false });
+  setStatus("ok", "Paper analyzed & ready");
+}
+
+// Search Flow (auto-opens first PDF in viewer!)
+async function runSearch(query) {
+  const q = (query || "").trim();
+  if (!q) return;
+  setStatus("busy", `Searching "${q}"…`);
+  el.searchBtn.disabled = true;
+  el.searchBtn.textContent = "Searching…";
+  try {
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Search failed");
+    state.references = d.papers || [];
+    state.news = d.news || [];
+    state.featured = d.featured_resources || [];
+    el.resourcesMeta.textContent = `Query "${d.query}": ${state.references.length} papers + ${state.news.length} news in ${d.elapsed_ms} ms`;
+    renderAllResourceGrids();
+    switchTab("resources");
+
+    // Automatically open the top PDF paper in the built-in viewer
+    const firstPdf = state.references.find((p) => p.pdf_url);
+    if (firstPdf) {
+      openPdfViewer({ id: firstPdf.id, title: firstPdf.title, url: firstPdf.url, pdfUrl: firstPdf.pdf_url, isRemote: true });
+    }
+    setStatus("ok", `Found ${d.total_resources} resources`);
+    toast(`Loaded ${d.total_resources} papers & news for "${d.query}"`);
+  } catch (err) {
+    setStatus("err", "Search failed");
+    toast(`Search error: ${err.message}`);
+  } finally {
+    el.searchBtn.disabled = false;
+    el.searchBtn.textContent = "Search Papers & News";
+  }
+}
+
+el.searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  runSearch(el.searchInput.value);
+});
+
+// Upload PDF Flow
+async function uploadPdfFile(file) {
+  if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
+    toast("Please select a valid .pdf file.");
+    return;
+  }
+  setStatus("busy", "Extracting, chunking & finding 10+ resources…");
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const r = await fetch("/api/upload-pdf", { method: "POST", body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Upload failed");
+    applyPaperPayload(d);
+    switchTab("resources");
+    toast(`Done! ${d.chunks.length} chunks, ${d.dictionary.length} glossary terms & ${d.total_resources} live resources.`);
+  } catch (err) {
+    setStatus("err", "Upload failed");
+    toast(`PDF error: ${err.message}`, 4500);
+  }
+}
+
+el.browsePdfBtn.addEventListener("click", () => el.pdfFileInput.click());
+el.pdfFileInput.addEventListener("change", () => {
+  const f = el.pdfFileInput.files?.[0];
+  if (f) uploadPdfFile(f);
+});
+el.dropzone.addEventListener("dragover", (e) => { e.preventDefault(); el.dropzone.classList.add("dragover"); });
+el.dropzone.addEventListener("dragleave", () => el.dropzone.classList.remove("dragover"));
+el.dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  el.dropzone.classList.remove("dragover");
+  const f = e.dataTransfer?.files?.[0];
+  if (f) uploadPdfFile(f);
+});
+
+// Init
+syncSliders();
+loadVoices();
+loadBookmarks();

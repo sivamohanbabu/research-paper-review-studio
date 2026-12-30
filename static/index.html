@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScholarStudio — Research Paper Review, PDF Viewer &amp; Audio Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div>
+          <div class="brand-title">ScholarStudio <span class="brand-tag">RESEARCH</span></div>
+          <div class="brand-sub">Search Papers · Auto PDF Viewer · Bookmarks · Chunks · References · Dictionary · Latest News · Audio</div>
+        </div>
+      </div>
+
+      <div class="topbar-status">
+        <span class="pill">
+          <span class="dot dot-ok" id="statusDot"></span>
+          <span id="statusText">Engine ready</span>
+        </span>
+        <span class="pill mono">Bookmarks: <strong id="topBookmarkCount">0</strong></span>
+        <span class="pill mono">Resources: <strong id="topResourceCount">0</strong></span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Sticky Left Control Rail (Monochrome Black Theme) -->
+      <aside class="control-rail">
+        <!-- Audio Reader Settings (Optional) -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Optional Audio Reader</h2>
+            <span class="badge badge-dark">edge-tts</span>
+          </div>
+          <div class="select-group">
+            <label class="select-label" for="voiceSelect">Narrator Voice</label>
+            <select id="voiceSelect" class="studio-select"></select>
+          </div>
+          <div class="slider-group">
+            <div class="slider-label">
+              <span>Speaking Rate</span>
+              <span class="mono" id="rateVal">-10%</span>
+            </div>
+            <input type="range" id="rateSlider" min="-30" max="40" step="2" value="-10" />
+          </div>
+          <div class="slider-group">
+            <div class="slider-label">
+              <span>Pitch</span>
+              <span class="mono" id="pitchVal">-2Hz</span>
+            </div>
+            <input type="range" id="pitchSlider" min="-15" max="15" step="1" value="-2" />
+          </div>
+          <button type="button" class="btn-primary btn-full" id="readReviewBtn" disabled>
+            Listen to Paper Review
+          </button>
+        </section>
+
+        <!-- Dictionary Quick Lookup -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Quick Dictionary</h2>
+            <span class="badge">Live API</span>
+          </div>
+          <div class="search-row">
+            <input type="text" id="dictLookupInput" class="studio-input" placeholder="e.g. transformer, ablation, rag..." />
+            <button type="button" class="btn-primary btn-sm" id="dictLookupBtn">Lookup</button>
+          </div>
+          <p class="bm-empty" id="dictLookupResult" style="margin-top:8px;">Type any research word or click any glossary card.</p>
+        </section>
+
+        <!-- Bookmarks Library -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Bookmarks</h2>
+            <span class="badge" id="bookmarkBadge">0 saved</span>
+          </div>
+          <div class="bookmarks-list" id="bookmarksList">
+            <p class="bm-empty">No bookmarks yet. Click ☆ Bookmark on any paper, PDF, or news item.</p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main Stage -->
+      <section class="main-stage">
+        <!-- Search & Upload Card -->
+        <section class="search-card">
+          <form class="search-row" id="searchForm">
+            <input
+              type="search"
+              id="searchInput"
+              class="studio-input"
+              placeholder="Search research papers, topics, or methods (e.g. Telugu TTS, Agentic AI, RAG, Transformers)..."
+            />
+            <button type="submit" class="btn-primary" id="searchBtn">Search Papers &amp; News</button>
+          </form>
+
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="pdfFileInput" accept=".pdf" hidden />
+            <div class="dropzone-left">
+              <div class="drop-icon">↑</div>
+              <div>
+                <div class="drop-title" id="loadedPdfTitle">Drop any research paper PDF here to review, chunk &amp; find references</div>
+                <div class="drop-sub" id="loadedPdfSub">Auto PDF Viewer · Section Chunks · 10+ Related Papers &amp; News · Technical Dictionary · Optional Audio</div>
+              </div>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" id="browsePdfBtn">Upload PDF</button>
+          </div>
+        </section>
+
+        <!-- KPI Telemetry Strip -->
+        <div class="kpi-strip">
+          <div class="kpi"><span class="kpi-label">Pages</span><span class="kpi-value" id="kpiPages">0</span></div>
+          <div class="kpi"><span class="kpi-label">Chunks</span><span class="kpi-value" id="kpiChunks">0</span></div>
+          <div class="kpi"><span class="kpi-label">Words</span><span class="kpi-value" id="kpiWords">0</span></div>
+          <div class="kpi"><span class="kpi-label">Est. Tokens</span><span class="kpi-value" id="kpiTokens">0</span></div>
+          <div class="kpi"><span class="kpi-label">Dictionary Terms</span><span class="kpi-value" id="kpiDict">0</span></div>
+          <div class="kpi"><span class="kpi-label">Resources Found</span><span class="kpi-value" id="kpiResources">0</span></div>
+        </div>
+
+        <!-- Optional Audio Player Bar -->
+        <div class="audio-bar hidden" id="audioBar">
+          <span class="audio-label" id="audioLabel">Ready to read…</span>
+          <audio id="audioPlayer" controls></audio>
+          <a class="btn-secondary btn-sm" id="audioDownloadBtn" href="#" download="scholarstudio_audio.mp3">MP3</a>
+        </div>
+
+        <!-- Automatic Embedded PDF Viewer -->
+        <section class="viewer-card hidden" id="pdfViewerCard">
+          <div class="card-head">
+            <h2 id="pdfViewerTitle">PDF Viewer</h2>
+            <div class="card-actions">
+              <button type="button" class="btn-secondary btn-sm" id="bookmarkActivePdfBtn">☆ Bookmark PDF</button>
+              <button type="button" class="btn-primary btn-sm" id="analyzeRemotePdfBtn" hidden>Analyze &amp; Chunk This Paper</button>
+              <a class="btn-secondary btn-sm" id="openPdfExternalBtn" href="#" target="_blank" rel="noopener noreferrer">Open Tab ↗</a>
+              <button type="button" class="btn-ghost btn-sm" id="closePdfViewerBtn">✕</button>
+            </div>
+          </div>
+          <iframe id="pdfFrame" class="pdf-frame" title="Research Paper PDF Viewer"></iframe>
+        </section>
+
+        <!-- Studio Tabs -->
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="resources">All Resources (<span id="tabCountRes">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="review">Paper Review</button>
+          <button type="button" class="tab-btn" data-tab="chunks">Chunks (<span id="tabCountChunks">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="references">Reference Papers (<span id="tabCountRefs">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="dictionary">Dictionary (<span id="tabCountDict">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="news">Latest News (<span id="tabCountNews">0</span>)</button>
+        </div>
+
+        <!-- Tab: All Resources (Always shows >= 10 combined papers + latest news) -->
+        <section class="section-card" id="tab-resources">
+          <div class="card-head">
+            <h2>All Retrieved Resources (Papers + Latest News)</h2>
+            <span class="badge" id="resourcesMeta">Search or upload a PDF to load 10+ live resources</span>
+          </div>
+          <div class="chip-row" id="keywordChips" style="margin-bottom:10px;"></div>
+          <div class="resource-grid" id="allResourcesGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Search any topic above (e.g. <strong>"Transformer Speech Synthesis"</strong>) or upload a PDF paper — results appear here with instant PDF viewer, bookmarks, and audio reading.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Structured Paper Review -->
+        <section class="section-card hidden" id="tab-review">
+          <div class="card-head">
+            <h2 id="reviewTitle">Structured Research Paper Review</h2>
+            <span class="badge" id="reviewReadTime">0 min read</span>
+          </div>
+          <div class="review-grid" id="reviewGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Upload a PDF or click <strong>Analyze &amp; Chunk This Paper</strong> inside the PDF viewer.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Chunks -->
+        <section class="section-card hidden" id="tab-chunks">
+          <div class="card-head">
+            <h2>Readable Paper Chunks</h2>
+            <input type="search" id="chunkSearchInput" class="studio-input" style="max-width:260px;" placeholder="Filter chunks by word or section..." />
+          </div>
+          <div class="chunk-list" id="chunkList">
+            <div class="empty-state">No paper chunks yet. Upload a PDF to split it into section-tagged chunks with audio playback.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Reference Papers -->
+        <section class="section-card hidden" id="tab-references">
+          <div class="card-head">
+            <h2>Relevant Reference Papers (arXiv &amp; OpenAlex)</h2>
+            <span class="badge" id="refsCountBadge">0 papers</span>
+          </div>
+          <div class="resource-grid" id="referencesGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Upload or search a paper to compute relevant reference papers.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Dictionary -->
+        <section class="section-card hidden" id="tab-dictionary">
+          <div class="card-head">
+            <h2>Technical Dictionary &amp; Paper Glossary</h2>
+            <span class="badge" id="dictCountBadge">0 terms</span>
+          </div>
+          <div class="dict-grid" id="dictGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Upload a PDF to automatically extract technical vocabulary, context snippets, and definitions.</div>
+          </div>
+        </section>
+
+        <!-- Tab: Latest News -->
+        <section class="section-card hidden" id="tab-news">
+          <div class="card-head">
+            <h2>Latest Related News (Google News &amp; Hacker News)</h2>
+            <span class="badge" id="newsCountBadge">0 stories</span>
+          </div>
+          <div class="resource-grid" id="newsGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Search a topic or upload a PDF to load fresh related news stories.</div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="/static/app.js?v=1.0"></script>
+</body>
+</html>

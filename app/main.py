@@ -1,0 +1,297 @@
+"""ScholarStudio — Research Paper Review, PDF Viewer, Bookmarks, News & Audio Studio."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .paper_engine import (
+    TECH_DICTIONARY,
+    build_paper_review,
+    chunk_paper_pages,
+    extract_keywords_and_dictionary,
+    extract_pdf_pages,
+)
+from .research_search import gather_resources, lookup_dictionary_word
+from .tts_audio import AudioReader, READER_VOICES
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = BASE_DIR / "static"
+CACHE_DIR = BASE_DIR / ".cache"
+PAPERS_DIR = CACHE_DIR / "papers"
+AUDIO_DIR = CACHE_DIR / "audio"
+BOOKMARKS_FILE = CACHE_DIR / "bookmarks.json"
+for d in (PAPERS_DIR, AUDIO_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(
+    title="ScholarStudio — Research Paper Review & Reading Studio",
+    description="Search papers, auto PDF viewer, bookmarks, chunking, reference discovery, dictionary, latest news & optional audio.",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+audio_reader = AudioReader(AUDIO_DIR)
+PAPERS: Dict[str, dict] = {}
+
+
+# ---------- Bookmarks persistence ----------
+
+def _load_bookmarks() -> List[dict]:
+    if not BOOKMARKS_FILE.exists():
+        return []
+    try:
+        data = json.loads(BOOKMARKS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_bookmarks(items: List[dict]) -> None:
+    BOOKMARKS_FILE.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------- Request Models ----------
+
+class BookmarkCreateRequest(BaseModel):
+    id: str
+    title: str
+    url: str = ""
+    pdf_url: str = ""
+    source: str = ""
+    kind: str = "paper"
+    note: str = ""
+
+
+class AnalyzeRemotePdfRequest(BaseModel):
+    pdf_url: str
+    title: str = ""
+
+
+class AudioRequest(BaseModel):
+    text: str
+    voice: str = "en-IN-NeerjaExpressiveNeural"
+    rate_percent: int = Field(default=-10, ge=-40, le=60)
+    pitch_hz: int = Field(default=-2, ge=-30, le=30)
+
+
+# ---------- Core Endpoints ----------
+
+@app.get("/api/health")
+async def health() -> dict:
+    return {
+        "status": "ok",
+        "papers_loaded": len(PAPERS),
+        "bookmarks": len(_load_bookmarks()),
+        "audio_cache": audio_reader.cache_stats(),
+        "voices": len(READER_VOICES),
+    }
+
+
+@app.get("/api/voices")
+async def list_voices() -> dict:
+    return {"voices": READER_VOICES}
+
+
+@app.get("/api/search")
+async def api_search(q: str = Query(..., min_length=2)) -> dict:
+    t0 = time.perf_counter()
+    res = await gather_resources(q, min_total=10)
+    res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+    return res
+
+
+@app.get("/api/dictionary")
+async def api_dictionary(word: str = Query(..., min_length=1)) -> dict:
+    key = word.strip().lower()
+    if key in TECH_DICTIONARY:
+        return {
+            "word": word,
+            "definition": TECH_DICTIONARY[key],
+            "source": "built-in-tech-dictionary",
+        }
+    return await lookup_dictionary_word(word)
+
+
+@app.get("/api/pdf-proxy")
+async def pdf_proxy(url: str = Query(...)) -> Response:
+    """Safely stream public research PDFs (arXiv / open-access) into the embedded PDF viewer."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Invalid PDF URL.")
+    host = parsed.netloc.lower()
+    if host in ("localhost", "127.0.0.1", "::1") or host.startswith("10.") or host.startswith("192.168."):
+        raise HTTPException(status_code=400, detail="Private/local URLs are not permitted.")
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            r = await client.get(url, headers={"User-Agent": "ScholarStudio/1.0"})
+            if r.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"Upstream PDF returned HTTP {r.status_code}")
+            content = r.content
+            if not content[:5].startswith(b"%PDF"):
+                raise HTTPException(status_code=415, detail="Remote URL did not return a valid PDF.")
+            return Response(
+                content=content,
+                media_type="application/pdf",
+                headers={"Content-Disposition": "inline", "Cache-Control": "public, max-age=3600"},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unable to fetch PDF: {exc}")
+
+
+async def _process_and_index_pdf(pdf_path: Path, filename: str, title_hint: str = "") -> dict:
+    t0 = time.perf_counter()
+    pages = await asyncio.to_thread(extract_pdf_pages, pdf_path, 80)
+    chunks = await asyncio.to_thread(chunk_paper_pages, pages, 220)
+    if not chunks:
+        raise HTTPException(status_code=400, detail="No readable text found in this PDF (it may be scanned images).")
+    keywords, dictionary = await asyncio.to_thread(extract_keywords_and_dictionary, chunks, 28)
+    review = await asyncio.to_thread(build_paper_review, pages, chunks, keywords, title_hint)
+
+    # Fetch >= 10 live related reference papers & latest news concurrently
+    search_q = " ".join(keywords[:4]) or review["title"][:60]
+    resources = await gather_resources(search_q, min_total=10)
+
+    paper_id = pdf_path.parent.name
+    payload = {
+        "paper_id": paper_id,
+        "filename": filename,
+        "pdf_url": f"/api/papers/{paper_id}/pdf",
+        "review": review,
+        "chunks": chunks,
+        "dictionary": dictionary,
+        "references": resources["papers"],
+        "news": resources["news"],
+        "featured_resources": resources["featured_resources"],
+        "total_resources": resources["total_resources"],
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+    }
+    PAPERS[paper_id] = {"pdf_path": pdf_path, "filename": filename, "data": payload}
+    return payload
+
+
+@app.post("/api/upload-pdf")
+async def upload_pdf(file: UploadFile = File(...)) -> dict:
+    orig_name = file.filename or "research_paper.pdf"
+    if not orig_name.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only .pdf files are supported.")
+    data = await file.read()
+    if len(data) < 256 or not data[:5].startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid PDF.")
+
+    paper_id = uuid.uuid4().hex[:12]
+    pdir = PAPERS_DIR / paper_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    pdf_path = pdir / "paper.pdf"
+    pdf_path.write_bytes(data)
+
+    return await _process_and_index_pdf(pdf_path, orig_name, Path(orig_name).stem.replace("_", " "))
+
+
+@app.post("/api/analyze-url")
+async def analyze_remote_pdf(req: AnalyzeRemotePdfRequest) -> dict:
+    parsed = urlparse(req.pdf_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Invalid PDF URL.")
+    try:
+        async with httpx.AsyncClient(timeout=35.0, follow_redirects=True) as client:
+            r = await client.get(req.pdf_url, headers={"User-Agent": "ScholarStudio/1.0"})
+            if r.status_code != 200 or not r.content[:5].startswith(b"%PDF"):
+                raise HTTPException(status_code=400, detail="Remote URL did not return a readable PDF.")
+            data = r.content
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to download PDF: {exc}")
+
+    paper_id = uuid.uuid4().hex[:12]
+    pdir = PAPERS_DIR / paper_id
+    pdir.mkdir(parents=True, exist_ok=True)
+    pdf_path = pdir / "paper.pdf"
+    pdf_path.write_bytes(data)
+    fname = f"{(req.title or paper_id)[:48].replace(' ', '_')}.pdf"
+    return await _process_and_index_pdf(pdf_path, fname, req.title)
+
+
+@app.get("/api/papers/{paper_id}/pdf")
+async def get_paper_pdf(paper_id: str) -> FileResponse:
+    rec = PAPERS.get(paper_id)
+    if not rec or not rec["pdf_path"].exists():
+        raise HTTPException(status_code=404, detail="Paper PDF not found.")
+    return FileResponse(rec["pdf_path"], media_type="application/pdf", headers={"Content-Disposition": "inline"})
+
+
+@app.get("/api/bookmarks")
+async def list_bookmarks() -> dict:
+    return {"items": _load_bookmarks()}
+
+
+@app.post("/api/bookmarks")
+async def add_bookmark(req: BookmarkCreateRequest) -> dict:
+    items = _load_bookmarks()
+    items = [it for it in items if it.get("id") != req.id]
+    entry = {**req.model_dump(), "saved_at": time.strftime("%Y-%m-%d %H:%M")}
+    items.insert(0, entry)
+    _save_bookmarks(items[:100])
+    return {"items": items[:100]}
+
+
+@app.delete("/api/bookmarks/{bookmark_id}")
+async def delete_bookmark(bookmark_id: str) -> dict:
+    items = [it for it in _load_bookmarks() if it.get("id") != bookmark_id]
+    _save_bookmarks(items)
+    return {"items": items}
+
+
+@app.post("/api/audio")
+async def generate_audio(req: AudioRequest) -> FileResponse:
+    try:
+        mp3_path, hit = await audio_reader.synthesize(
+            req.text,
+            voice=req.voice,
+            rate_percent=req.rate_percent,
+            pitch_hz=req.pitch_hz,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {exc}")
+    return FileResponse(
+        mp3_path,
+        media_type="audio/mpeg",
+        headers={"X-Cache-Hit": "true" if hit else "false", "Cache-Control": "no-store"},
+    )
+
+
+@app.middleware("http")
+async def no_static_cache(request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")

@@ -185,13 +185,27 @@
           </div>
         </div>
 
-        <!-- Single Verification Agent Report (Bilingual Mix + Tokens + Pronunciation) -->
+        <!-- Single Verification Agent Report (Ready Script + Bilingual Mix + Tokens + Pronunciation) -->
         <section class="viewer-card hidden" id="agentReportCard">
           <div class="card-head" style="margin-bottom:6px;">
-            <h2>Verification Agent — Natural Bilingual Mix &amp; Token Check</h2>
-            <span class="badge badge-dark" id="agentPassPill">100% PASS</span>
+            <h2>Verification Agent — Ready Script &amp; Pronunciation Check</h2>
+            <div class="card-actions">
+              <span class="badge badge-dark" id="agentPassPill">100% PASS</span>
+              <button type="button" class="btn-secondary btn-sm" id="copyScriptBtn">Copy Script</button>
+              <button type="button" class="btn-secondary btn-sm" id="downloadScriptBtn">Download .TXT</button>
+            </div>
           </div>
           <p class="bm-empty mono" id="agentSummaryLine" style="margin-bottom:8px;">Waiting for translation or audio…</p>
+          <div class="review-grid hidden" id="agentScriptsGrid" style="margin-bottom:8px;">
+            <div class="review-box">
+              <h3 id="agentDisplayTitle">Readable Script (Natural Mix)</h3>
+              <p id="agentDisplayScript" dir="auto" style="color:var(--text);"></p>
+            </div>
+            <div class="review-box">
+              <h3>Pronounceable Audio Script (Spoken)</h3>
+              <p id="agentSpokenScript" dir="auto" style="color:var(--text);"></p>
+            </div>
+          </div>
           <div class="chip-row" id="agentChipsRow"></div>
         </section>
 
@@ -327,6 +341,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.7"></script>
+  <script type="module" src="/static/app.js?v=1.8"></script>
 </body>
 </html>

@@ -55,6 +55,7 @@ app.add_middleware(
 audio_reader = AudioReader(AUDIO_DIR)
 translator = FreeTranslator(TRANS_DIR)
 PAPERS: Dict[str, dict] = {}
+AUDIO_SCRIPTS: Dict[str, dict] = {}
 
 
 # ---------- Bookmarks persistence ----------
@@ -322,11 +323,26 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {exc}")
+    audio_id = uuid.uuid4().hex[:12]
+    AUDIO_SCRIPTS[audio_id] = {
+        "audio_id": audio_id,
+        "voice": used_voice,
+        "cache_hit": hit,
+        "target_locale": req.target_locale,
+        "display_script": agent["display_script"] if "display_script" in agent else agent["display_text"],
+        "spoken_script": agent["spoken_text"],
+        "agent_report": agent,
+    }
+    # Keep bounded memory
+    if len(AUDIO_SCRIPTS) > 100:
+        oldest = next(iter(AUDIO_SCRIPTS))
+        AUDIO_SCRIPTS.pop(oldest, None)
     c = agent["counts"]
     return FileResponse(
         mp3_path,
         media_type="audio/mpeg",
         headers={
+            "X-Audio-Id": audio_id,
             "X-Cache-Hit": "true" if hit else "false",
             "X-Voice-Used": used_voice,
             "X-Agent-Passed": "true" if agent["passed"] else "false",
@@ -339,6 +355,14 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
             "Cache-Control": "no-store",
         },
     )
+
+
+@app.get("/api/audio-script/{audio_id}")
+async def get_audio_script(audio_id: str) -> dict:
+    rec = AUDIO_SCRIPTS.get(audio_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Verified audio script not found.")
+    return rec
 
 
 @app.middleware("http")

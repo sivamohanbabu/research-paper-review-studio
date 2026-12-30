@@ -72,6 +72,12 @@ const el = {
   agentReportCard: document.getElementById("agentReportCard"),
   agentPassPill: document.getElementById("agentPassPill"),
   agentSummaryLine: document.getElementById("agentSummaryLine"),
+  agentScriptsGrid: document.getElementById("agentScriptsGrid"),
+  agentDisplayTitle: document.getElementById("agentDisplayTitle"),
+  agentDisplayScript: document.getElementById("agentDisplayScript"),
+  agentSpokenScript: document.getElementById("agentSpokenScript"),
+  copyScriptBtn: document.getElementById("copyScriptBtn"),
+  downloadScriptBtn: document.getElementById("downloadScriptBtn"),
   agentChipsRow: document.getElementById("agentChipsRow"),
 
   pdfViewerCard: document.getElementById("pdfViewerCard"),
@@ -221,14 +227,28 @@ el.langSelect?.addEventListener("change", () => {
   toast(`Voice switched to ${el.langSelect.options[el.langSelect.selectedIndex].text}`);
 });
 
+let lastReadyScript = { locale: "en-IN", display: "", spoken: "" };
+
 function renderAgentReport(report) {
   if (!report || !el.agentReportCard) return;
   const c = report.counts || {};
+  const disp = report.display_text || "";
+  const spok = report.spoken_text || disp;
+  lastReadyScript = { locale: report.locale || "en-IN", display: disp, spoken: spok };
+
   el.agentPassPill.textContent = `${report.passed ? "✓ VERIFIED" : "⚠ CHECK"} · ${report.pass_rate}% PASS`;
   el.agentSummaryLine.textContent =
     `Locale: ${report.locale} · Tokens: ${c.total_tokens || 0} (~${c.est_subword_tokens || 0} subword) · ` +
     `Native: ${c.native_words || 0} · English/Tech: ${c.english_tech_words || 0} · Acronyms: ${c.acronyms || 0} · ` +
     `Issues: ${c.issue_tokens || 0} · Bookish→English fixes: ${report.mix_restored_count || 0}`;
+
+  if (el.agentScriptsGrid && disp) {
+    el.agentDisplayTitle.textContent = `Readable Script (${report.locale} · Natural Mix)`;
+    el.agentDisplayScript.textContent = disp;
+    el.agentSpokenScript.textContent = spok;
+    el.agentScriptsGrid.classList.remove("hidden");
+  }
+
   el.agentChipsRow.innerHTML = "";
   for (const t of (report.tech_terms || []).slice(0, 14)) {
     const sp = document.createElement("span");
@@ -244,6 +264,29 @@ function renderAgentReport(report) {
   }
   el.agentReportCard.classList.remove("hidden");
 }
+
+el.copyScriptBtn?.addEventListener("click", async () => {
+  if (!lastReadyScript.display) return toast("Generate audio or translate first.");
+  try {
+    await navigator.clipboard.writeText(lastReadyScript.display);
+    toast("Copied readable script to clipboard!");
+  } catch {
+    toast("Copy blocked by browser.");
+  }
+});
+
+el.downloadScriptBtn?.addEventListener("click", () => {
+  if (!lastReadyScript.display) return toast("Generate audio or translate first.");
+  const content =
+    `=== READABLE SCRIPT (${lastReadyScript.locale}) ===\n${lastReadyScript.display}\n\n` +
+    `=== PRONOUNCEABLE AUDIO SCRIPT ===\n${lastReadyScript.spoken}\n`;
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `scholarstudio_script_${lastReadyScript.locale}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 
 let audioTimerId = null;
 
@@ -311,17 +354,18 @@ async function playAudioText(text, label) {
     if (!res.ok) throw new Error((await res.json())?.detail || "Audio failed");
 
     const usedVoice = res.headers.get("X-Voice-Used") || el.voiceSelect.value;
+    const audioId = res.headers.get("X-Audio-Id") || "";
     const isHit = res.headers.get("X-Cache-Hit") === "true";
     const passRate = res.headers.get("X-Agent-Pass-Rate") || "100";
     const tokCount = res.headers.get("X-Agent-Tokens") || "0";
 
-    if (el.agentReportCard && res.headers.get("X-Agent-Tokens")) {
-      el.agentPassPill.textContent = `${res.headers.get("X-Agent-Passed") === "true" ? "✓ VERIFIED" : "⚠ CHECK"} · ${passRate}% PASS`;
-      el.agentSummaryLine.textContent =
-        `Voice: ${usedVoice} · Tokens tested: ${tokCount} · ` +
-        `Native words: ${res.headers.get("X-Agent-Native-Words")} · English/Tech: ${res.headers.get("X-Agent-Tech-Terms")} · ` +
-        `Issues: ${res.headers.get("X-Agent-Issues")} · Bookish→English fixes: ${res.headers.get("X-Agent-Mix-Restored")}`;
-      el.agentReportCard.classList.remove("hidden");
+    if (audioId) {
+      fetch(`/api/audio-script/${encodeURIComponent(audioId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((s) => {
+          if (s && s.agent_report) renderAgentReport(s.agent_report);
+        })
+        .catch(() => {});
     }
 
     const blob = await res.blob();

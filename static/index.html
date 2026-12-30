@@ -170,6 +170,16 @@
           <a class="btn-secondary btn-sm" id="audioDownloadBtn" href="#" download="scholarstudio_audio.mp3">MP3</a>
         </div>
 
+        <!-- Single Verification Agent Report (Bilingual Mix + Tokens + Pronunciation) -->
+        <section class="viewer-card hidden" id="agentReportCard">
+          <div class="card-head" style="margin-bottom:6px;">
+            <h2>Verification Agent — Natural Bilingual Mix &amp; Token Check</h2>
+            <span class="badge badge-dark" id="agentPassPill">100% PASS</span>
+          </div>
+          <p class="bm-empty mono" id="agentSummaryLine" style="margin-bottom:8px;">Waiting for translation or audio…</p>
+          <div class="chip-row" id="agentChipsRow"></div>
+        </section>
+
         <!-- Automatic Embedded PDF Viewer -->
         <section class="viewer-card hidden" id="pdfViewerCard">
           <div class="card-head">
@@ -266,6 +276,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.2"></script>
+  <script type="module" src="/static/app.js?v=1.3"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ from typing import Dict, List, Tuple
 
 import httpx
 
-from .tts_audio import PRESERVE_TERMS
+from .agent_verifier import ALL_ENGLISH_TERMS
 
 GTX_URL = "https://translate.googleapis.com/translate_a/single"
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
@@ -81,7 +81,7 @@ class FreeTranslator:
         if cp.exists():
             return cp.read_text(encoding="utf-8"), True
 
-        prot, mp = _protect(clean, PRESERVE_TERMS)
+        prot, mp = _protect(clean, ALL_ENGLISH_TERMS)
         raw_tr = ""
         async with httpx.AsyncClient(timeout=18.0) as client:
             try:

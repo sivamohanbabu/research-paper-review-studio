@@ -27,6 +27,7 @@ from .paper_engine import (
 from .research_search import gather_resources, lookup_dictionary_word
 from .tts_audio import AudioReader, LANGUAGES, READER_VOICES
 from .translator import FreeTranslator
+from .agent_verifier import ALL_ENGLISH_TERMS, run_verification_agent
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -105,6 +106,12 @@ class TranslateRequest(BaseModel):
     source_locale: str = "auto"
 
 
+class VerifyAgentRequest(BaseModel):
+    text: str
+    locale: str = "auto"
+    pronunciation_fix: bool = True
+
+
 # ---------- Core Endpoints ----------
 
 @app.get("/api/health")
@@ -126,11 +133,19 @@ async def list_voices() -> dict:
 @app.post("/api/translate")
 async def api_translate(req: TranslateRequest) -> dict:
     translated, hit = await translator.translate(req.text, req.target_locale, req.source_locale)
+    report = run_verification_agent(translated, locale=req.target_locale, pronunciation_fix=True)
     return {
         "target_locale": req.target_locale,
         "cache_hit": hit,
-        "translated_text": translated,
+        "translated_text": report["display_text"],
+        "spoken_text": report["spoken_text"],
+        "agent_report": report,
     }
+
+
+@app.post("/api/verify-agent")
+async def api_verify_agent(req: VerifyAgentRequest) -> dict:
+    return run_verification_agent(req.text, locale=req.locale, pronunciation_fix=req.pronunciation_fix)
 
 
 @app.get("/api/search")
@@ -291,22 +306,36 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
         text_to_speak = req.text
         if req.auto_translate and req.target_locale and req.target_locale not in ("en-IN", "en-US", "en-GB"):
             text_to_speak, _ = await translator.translate(text_to_speak, req.target_locale, "auto")
-        mp3_path, hit, used_voice, _spoken = await audio_reader.synthesize(
+        # Single governing Verification Agent checks natural bilingual mix, tokens & pronunciation
+        agent = run_verification_agent(
             text_to_speak,
+            locale=req.target_locale if req.auto_translate else "auto",
+            pronunciation_fix=req.pronunciation_fix,
+        )
+        mp3_path, hit, used_voice, _spoken = await audio_reader.synthesize(
+            agent["spoken_text"],
             voice=req.voice,
             rate_percent=req.rate_percent,
             pitch_hz=req.pitch_hz,
-            pronunciation_fix=req.pronunciation_fix,
+            pronunciation_fix=False,  # already verified & normalized by agent
             auto_match_language=True,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {exc}")
+    c = agent["counts"]
     return FileResponse(
         mp3_path,
         media_type="audio/mpeg",
         headers={
             "X-Cache-Hit": "true" if hit else "false",
             "X-Voice-Used": used_voice,
+            "X-Agent-Passed": "true" if agent["passed"] else "false",
+            "X-Agent-Pass-Rate": str(agent["pass_rate"]),
+            "X-Agent-Tokens": str(c["total_tokens"]),
+            "X-Agent-Tech-Terms": str(c["english_tech_words"]),
+            "X-Agent-Native-Words": str(c["native_words"]),
+            "X-Agent-Issues": str(c["issue_tokens"]),
+            "X-Agent-Mix-Restored": str(agent["mix_restored_count"]),
             "Cache-Control": "no-store",
         },
     )

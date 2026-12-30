@@ -60,6 +60,10 @@ const el = {
   audioLabel: document.getElementById("audioLabel"),
   audioPlayer: document.getElementById("audioPlayer"),
   audioDownloadBtn: document.getElementById("audioDownloadBtn"),
+  agentReportCard: document.getElementById("agentReportCard"),
+  agentPassPill: document.getElementById("agentPassPill"),
+  agentSummaryLine: document.getElementById("agentSummaryLine"),
+  agentChipsRow: document.getElementById("agentChipsRow"),
 
   pdfViewerCard: document.getElementById("pdfViewerCard"),
   pdfViewerTitle: document.getElementById("pdfViewerTitle"),
@@ -200,6 +204,30 @@ el.langSelect?.addEventListener("change", () => {
   toast(`Voice switched to ${el.langSelect.options[el.langSelect.selectedIndex].text}`);
 });
 
+function renderAgentReport(report) {
+  if (!report || !el.agentReportCard) return;
+  const c = report.counts || {};
+  el.agentPassPill.textContent = `${report.passed ? "✓ VERIFIED" : "⚠ CHECK"} · ${report.pass_rate}% PASS`;
+  el.agentSummaryLine.textContent =
+    `Locale: ${report.locale} · Tokens: ${c.total_tokens || 0} (~${c.est_subword_tokens || 0} subword) · ` +
+    `Native: ${c.native_words || 0} · English/Tech: ${c.english_tech_words || 0} · Acronyms: ${c.acronyms || 0} · ` +
+    `Issues: ${c.issue_tokens || 0} · Bookish→English fixes: ${report.mix_restored_count || 0}`;
+  el.agentChipsRow.innerHTML = "";
+  for (const t of (report.tech_terms || []).slice(0, 14)) {
+    const sp = document.createElement("span");
+    sp.className = "badge badge-dark";
+    sp.textContent = `EN: ${t.term} (${t.count})`;
+    el.agentChipsRow.appendChild(sp);
+  }
+  for (const w of (report.native_words || []).slice(0, 12)) {
+    const sp = document.createElement("span");
+    sp.className = "badge";
+    sp.textContent = `${w.term} (${w.count})`;
+    el.agentChipsRow.appendChild(sp);
+  }
+  el.agentReportCard.classList.remove("hidden");
+}
+
 // Optional Audio Synthesis (with Free Pronunciation Fix & Auto-Translate)
 async function playAudioText(text, label) {
   if (!text || !text.trim()) return;
@@ -224,6 +252,14 @@ async function playAudioText(text, label) {
     });
     if (!res.ok) throw new Error((await res.json())?.detail || "Audio failed");
     const usedVoice = res.headers.get("X-Voice-Used") || el.voiceSelect.value;
+    if (el.agentReportCard && res.headers.get("X-Agent-Tokens")) {
+      el.agentPassPill.textContent = `${res.headers.get("X-Agent-Passed") === "true" ? "✓ VERIFIED" : "⚠ CHECK"} · ${res.headers.get("X-Agent-Pass-Rate")}% PASS`;
+      el.agentSummaryLine.textContent =
+        `Voice: ${usedVoice} · Tokens tested: ${res.headers.get("X-Agent-Tokens")} · ` +
+        `Native words: ${res.headers.get("X-Agent-Native-Words")} · English/Tech: ${res.headers.get("X-Agent-Tech-Terms")} · ` +
+        `Issues: ${res.headers.get("X-Agent-Issues")} · Bookish→English fixes: ${res.headers.get("X-Agent-Mix-Restored")}`;
+      el.agentReportCard.classList.remove("hidden");
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     el.audioPlayer.src = url;
@@ -258,8 +294,9 @@ el.translateReviewBtn?.addEventListener("click", async () => {
       <div class="review-box"><h3>Conclusion (${loc})</h3><p>${conR.translated_text || ""}</p></div>
       <div class="review-box"><h3>Limitations</h3><p>${rv.limitations || ""}</p></div>
     `;
+    if (sumR.agent_report) renderAgentReport(sumR.agent_report);
     switchTab("review");
-    toast(`Translated review to ${loc} (AI/tech terms kept in English)!`);
+    toast(`Agent-verified bilingual translation ready (${loc})!`);
   } catch (err) {
     toast(`Translate error: ${err.message}`);
   } finally {

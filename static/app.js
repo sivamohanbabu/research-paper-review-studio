@@ -40,6 +40,7 @@ const el = {
   readReviewBtn: document.getElementById("readReviewBtn"),
   translateReviewBtn: document.getElementById("translateReviewBtn"),
   explainSimpleBtn: document.getElementById("explainSimpleBtn"),
+  explainKidBtn: document.getElementById("explainKidBtn"),
 
   dictLookupInput: document.getElementById("dictLookupInput"),
   dictLookupBtn: document.getElementById("dictLookupBtn"),
@@ -488,6 +489,34 @@ el.explainSimpleBtn?.addEventListener("click", async () => {
   } finally {
     el.explainSimpleBtn.disabled = false;
     el.explainSimpleBtn.textContent = "Explain Simply (Normal Learner)";
+  }
+});
+
+el.explainKidBtn?.addEventListener("click", async () => {
+  const rv = state.currentPaper?.review;
+  if (!rv) return;
+  const loc = el.langSelect?.value || "te-IN";
+  el.explainKidBtn.disabled = true;
+  el.explainKidBtn.textContent = "Rephrasing…";
+  try {
+    // Switch gently to warm slow Beginner Explainer role
+    applySpeakingRole("beginner", false);
+    const raw = `${rv.title}. ${rv.summary}`;
+    const r = await fetch("/api/explain-kid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: raw, locale: loc, pronunciation_fix: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Kid rephrase failed");
+    if (d.agent_report) renderAgentReport(d.agent_report);
+    await playAudioText(d.kid_text, `Kid-Friendly Story (${loc})`);
+    toast(`Rephrased into ${d.sentence_count} easy sentences even kids understand!`);
+  } catch (err) {
+    toast(`Rephrase error: ${err.message}`);
+  } finally {
+    el.explainKidBtn.disabled = false;
+    el.explainKidBtn.textContent = "Explain for Kids (Easy Native Language)";
   }
 });
 
@@ -1168,6 +1197,7 @@ function applyPaperPayload(data) {
   el.readReviewBtn.disabled = false;
   if (el.translateReviewBtn) el.translateReviewBtn.disabled = false;
   if (el.explainSimpleBtn) el.explainSimpleBtn.disabled = false;
+  if (el.explainKidBtn) el.explainKidBtn.disabled = false;
 
   el.reviewTitle.textContent = rv.title || "Research Paper Review";
   el.reviewReadTime.textContent = `${rv.read_minutes || 0} min read`;

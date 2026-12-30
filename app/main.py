@@ -27,7 +27,12 @@ from .paper_engine import (
 from .research_search import gather_resources, lookup_dictionary_word
 from .tts_audio import AudioReader, LANGUAGES, READER_VOICES
 from .translator import FreeTranslator
-from .agent_verifier import ALL_ENGLISH_TERMS, run_verification_agent, simplify_for_normal_learner
+from .agent_verifier import (
+    ALL_ENGLISH_TERMS,
+    rephrase_child_friendly,
+    run_verification_agent,
+    simplify_for_normal_learner,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -156,6 +161,13 @@ async def api_simplify(req: VerifyAgentRequest) -> dict:
     simp = simplify_for_normal_learner(req.text, locale=req.locale)
     report = run_verification_agent(simp["simple_text"], locale=simp["locale"], pronunciation_fix=req.pronunciation_fix)
     return {**simp, "agent_report": report}
+
+
+@app.post("/api/explain-kid")
+async def api_explain_kid(req: VerifyAgentRequest) -> dict:
+    kid = rephrase_child_friendly(req.text, locale=req.locale)
+    report = run_verification_agent(kid["kid_text"], locale=kid["locale"], pronunciation_fix=req.pronunciation_fix)
+    return {**kid, "agent_report": report}
 
 
 @app.get("/api/search")

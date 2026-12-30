@@ -474,7 +474,8 @@ function makeResourceCard(item) {
   top.className = "res-top";
   const badge = document.createElement("span");
   badge.className = item.kind === "paper" ? "badge badge-dark" : "badge";
-  badge.textContent = `${item.source || item.kind}${item.year ? ` · ${item.year}` : ""}`;
+  const dateLabel = item.published || item.year || "";
+  badge.textContent = `${item.source || item.kind}${dateLabel ? ` · ${dateLabel}` : ""}`;
   const cite = document.createElement("span");
   cite.className = "mono";
   cite.style.fontSize = "0.66rem";
@@ -490,7 +491,7 @@ function makeResourceCard(item) {
 
   const meta = document.createElement("div");
   meta.className = "res-meta";
-  meta.textContent = [item.authors, item.venue].filter(Boolean).join(" · ") || item.published || "";
+  meta.textContent = [dateLabel ? `Published: ${dateLabel}` : "", item.authors, item.venue].filter(Boolean).join(" · ");
 
   const abs = document.createElement("p");
   abs.className = "res-abs";

@@ -474,7 +474,7 @@ function makeResourceCard(item) {
   top.className = "res-top";
   const badge = document.createElement("span");
   badge.className = item.kind === "paper" ? "badge badge-dark" : "badge";
-  const dateLabel = item.published || item.year || "";
+  const dateLabel = item.published || "";
   badge.textContent = `${item.source || item.kind}${dateLabel ? ` · ${dateLabel}` : ""}`;
   const cite = document.createElement("span");
   cite.className = "mono";
@@ -491,7 +491,11 @@ function makeResourceCard(item) {
 
   const meta = document.createElement("div");
   meta.className = "res-meta";
-  meta.textContent = [dateLabel ? `Published: ${dateLabel}` : "", item.authors, item.venue].filter(Boolean).join(" · ");
+  const dateMeta = [
+    dateLabel ? `Published: ${dateLabel}` : "",
+    item.updated ? `Updated: ${item.updated}` : "",
+  ].filter(Boolean).join(" · ");
+  meta.textContent = [dateMeta, item.authors, item.venue].filter(Boolean).join(" · ");
 
   const abs = document.createElement("p");
   abs.className = "res-abs";
@@ -708,7 +712,8 @@ async function runSearch(query) {
     state.references = d.papers || [];
     state.news = d.news || [];
     state.featured = d.featured_resources || [];
-    el.resourcesMeta.textContent = `Query "${d.query}": ${state.references.length} papers + ${state.news.length} news in ${d.elapsed_ms} ms`;
+    const srcBreak = Object.entries(d.source_counts || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
+    el.resourcesMeta.textContent = `Query "${d.query}": ${d.total_resources} real resources (${srcBreak}) in ${d.elapsed_ms} ms`;
     renderAllResourceGrids();
     switchTab("resources");
 

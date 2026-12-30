@@ -15,11 +15,11 @@ import httpx
 
 
 def _format_full_date(raw_date: str) -> Tuple[str, str]:
-    """Return (iso_sort_key 'YYYY-MM-DD', display_date 'DD Mon YYYY')."""
+    """Return (iso_sort_key 'YYYY-MM-DD', display_date). NEVER invents a fake day/month."""
     s = (raw_date or "").strip()
     if not s:
-        return "0000-00-00", "Date unknown"
-    # ISO formats: 2026-12-28 or 2026-12-28T10:15:00Z
+        return "", ""
+    # Exact ISO date: 2026-12-28 or 2026-12-28T10:15:00Z
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
     if m:
         try:
@@ -27,17 +27,25 @@ def _format_full_date(raw_date: str) -> Tuple[str, str]:
             return dt.strftime("%Y-%m-%d"), dt.strftime("%d %b %Y")
         except ValueError:
             pass
-    # RFC-2822 (Google News RSS pubDate: 'Tue, 30 Dec 2026 14:20:00 GMT')
+    # Year-month only: 2026-12
+    ym2 = re.match(r"^(\d{4})-(\d{2})$", s)
+    if ym2:
+        try:
+            dt = datetime(int(ym2.group(1)), int(ym2.group(2)), 1)
+            return dt.strftime("%Y-%m-00"), dt.strftime("%b %Y")
+        except ValueError:
+            pass
+    # RFC-2822 (Google News RSS pubDate)
     try:
         dt = parsedate_to_datetime(s)
         return dt.strftime("%Y-%m-%d"), dt.strftime("%d %b %Y")
     except Exception:
         pass
-    # Year only fallback
-    ym = re.search(r"\b(19|20)\d{2}\b", s)
+    # Year only — keep ONLY the real year, NEVER invent "01 Jan"
+    ym = re.fullmatch(r"(19|20)\d{2}", s)
     if ym:
-        return f"{ym.group(0)}-01-01", ym.group(0)
-    return "0000-00-00", s[:16]
+        return f"{s}-00-00", s
+    return "", s[:20]
 
 
 def _clean_text(s: str) -> str:
@@ -64,11 +72,16 @@ async def search_arxiv(query: str, max_results: int = 8) -> List[dict]:
                 title = _clean_text(entry.findtext("a:title", "", ns) or "")
                 summary = _clean_text(entry.findtext("a:summary", "", ns) or "")
                 published = (entry.findtext("a:published", "", ns) or "")[:10]
+                updated = (entry.findtext("a:updated", "", ns) or "")[:10]
                 sort_date, display_date = _format_full_date(published)
+                upd_sort, upd_display = _format_full_date(updated)
+                if upd_display and upd_display == display_date:
+                    upd_display = ""
+                effective_sort = upd_sort or sort_date
                 authors = [
                     _clean_text(a.findtext("a:name", "", ns) or "")
                     for a in entry.findall("a:author", ns)
-                ][:5]
+                ][:6]
                 pdf_url = ""
                 for ln in entry.findall("a:link", ns):
                     if ln.attrib.get("title") == "pdf" or ln.attrib.get("type") == "application/pdf":
@@ -84,9 +97,10 @@ async def search_arxiv(query: str, max_results: int = 8) -> List[dict]:
                     "id": eid.split("/")[-1] or title[:24],
                     "title": title,
                     "authors": ", ".join(authors),
-                    "year": sort_date[:4] if sort_date != "0000-00-00" else "",
+                    "year": sort_date[:4] if sort_date else "",
                     "published": display_date,
-                    "sort_date": sort_date,
+                    "updated": upd_display,
+                    "sort_date": effective_sort,
                     "venue": "arXiv Preprint",
                     "citations": None,
                     "abstract": summary[:420],
@@ -211,8 +225,8 @@ async def search_latest_news(query: str, max_results: int = 8) -> List[dict]:
                     out.append({
                         "id": f"hn_{h.get('objectID')}",
                         "title": title,
-                        "authors": h.get("author") or "HN",
-                        "year": sort_date[:4] if sort_date != "0000-00-00" else "",
+                        "authors": h.get("author") or "",
+                        "year": sort_date[:4] if sort_date else "",
                         "published": display_date,
                         "sort_date": sort_date,
                         "venue": "Hacker News",
@@ -228,7 +242,7 @@ async def search_latest_news(query: str, max_results: int = 8) -> List[dict]:
         return out
 
     gn, hn = await asyncio.gather(_fetch_gn(), _fetch_hn())
-    # Deduplicate by lowercase title and sort latest -> oldest
+    # Deduplicate by lowercase title and sort latest -> oldest (only real dates)
     seen = set()
     merged: List[dict] = []
     for it in gn + hn:
@@ -237,17 +251,17 @@ async def search_latest_news(query: str, max_results: int = 8) -> List[dict]:
             continue
         seen.add(key)
         merged.append(it)
-    merged.sort(key=lambda x: x.get("sort_date", "0000-00-00"), reverse=True)
-    return merged[:max_results * 2]
+    merged.sort(key=lambda x: x.get("sort_date") or "", reverse=True)
+    return merged
 
 
 async def gather_resources(query: str, min_total: int = 20) -> dict:
-    """Concurrently gather ALL relevant papers (arXiv + OpenAlex) AND latest news sorted latest -> oldest."""
+    """Pull large real result sets from arXiv, OpenAlex, Google News & HN with NO fake values."""
     clean_q = (query or "").strip() or "large language models"
     arxiv_res, oa_res, news_res = await asyncio.gather(
-        search_arxiv(clean_q, max_results=20),
-        search_openalex(clean_q, max_results=20),
-        search_latest_news(clean_q, max_results=12),
+        search_arxiv(clean_q, max_results=45),
+        search_openalex(clean_q, max_results=45),
+        search_latest_news(clean_q, max_results=30),
     )
 
     seen_titles = set()
@@ -259,17 +273,21 @@ async def gather_resources(query: str, min_total: int = 20) -> dict:
         seen_titles.add(key)
         papers.append(p)
 
-    # Sort BOTH papers and news strictly from latest -> oldest
-    papers.sort(key=lambda x: x.get("sort_date", "0000-00-00"), reverse=True)
-    news_res.sort(key=lambda x: x.get("sort_date", "0000-00-00"), reverse=True)
+    # Sort papers, news, and combined strictly latest -> oldest (missing dates last)
+    papers.sort(key=lambda x: x.get("sort_date") or "", reverse=True)
+    news_res.sort(key=lambda x: x.get("sort_date") or "", reverse=True)
+    combined = sorted(papers + news_res, key=lambda x: x.get("sort_date") or "", reverse=True)
 
-    # Combined All Resources sorted strictly latest -> oldest
-    combined = sorted(papers + news_res, key=lambda x: x.get("sort_date", "0000-00-00"), reverse=True)
+    source_counts: Dict[str, int] = {}
+    for item in combined:
+        src = item.get("source") or "Other"
+        source_counts[src] = source_counts.get(src, 0) + 1
 
     return {
         "query": clean_q,
         "papers": papers,
         "news": news_res,
+        "source_counts": source_counts,
         "total_resources": len(combined),
         "featured_resources": combined,
     }

@@ -28,6 +28,7 @@ const el = {
   rolePresetSelect: document.getElementById("rolePresetSelect"),
   rolePresetDesc: document.getElementById("rolePresetDesc"),
   pronFixToggle: document.getElementById("pronFixToggle"),
+  dynamicProsodyToggle: document.getElementById("dynamicProsodyToggle"),
   autoTranslateToggle: document.getElementById("autoTranslateToggle"),
   rateSlider: document.getElementById("rateSlider"),
   rateVal: document.getElementById("rateVal"),
@@ -347,6 +348,7 @@ async function playAudioText(text, label) {
         target_locale: targetLocale,
         auto_translate: autoTr,
         pronunciation_fix: Boolean(el.pronFixToggle?.checked ?? true),
+        dynamic_prosody: Boolean(el.dynamicProsodyToggle?.checked ?? true),
         rate_percent: Number(el.rateSlider.value),
         pitch_hz: Number(el.pitchSlider.value),
       }),
@@ -358,6 +360,7 @@ async function playAudioText(text, label) {
     const isHit = res.headers.get("X-Cache-Hit") === "true";
     const passRate = res.headers.get("X-Agent-Pass-Rate") || "100";
     const tokCount = res.headers.get("X-Agent-Tokens") || "0";
+    const dynSegs = res.headers.get("X-Dynamic-Segments") || "1";
 
     if (audioId) {
       fetch(`/api/audio-script/${encodeURIComponent(audioId)}`)
@@ -385,7 +388,7 @@ async function playAudioText(text, label) {
     el.audioMetricSize.textContent = fmtAudioBytes(blob.size);
     el.audioMetricCache.textContent = isHit ? "CACHE HIT" : "FRESH";
     el.audioMetricVoice.textContent = usedVoice;
-    el.audioMetricAgent.textContent = `${passRate}% (${tokCount} tok)`;
+    el.audioMetricAgent.textContent = `${passRate}% (${tokCount} tok · ${dynSegs} dyn segs)`;
     el.audioLabel.textContent = label;
 
     el.audioPlayer.onloadedmetadata = () => {

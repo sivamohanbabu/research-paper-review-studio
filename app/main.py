@@ -97,6 +97,7 @@ class AudioRequest(BaseModel):
     target_locale: str = "en-IN"
     auto_translate: bool = False
     pronunciation_fix: bool = True
+    dynamic_prosody: bool = True
     rate_percent: int = Field(default=-10, ge=-40, le=60)
     pitch_hz: int = Field(default=-2, ge=-30, le=30)
 
@@ -313,13 +314,14 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
             locale=req.target_locale if req.auto_translate else "auto",
             pronunciation_fix=req.pronunciation_fix,
         )
-        mp3_path, hit, used_voice, _spoken = await audio_reader.synthesize(
+        mp3_path, hit, used_voice, _spoken, dyn_segs = await audio_reader.synthesize(
             agent["spoken_text"],
             voice=req.voice,
             rate_percent=req.rate_percent,
             pitch_hz=req.pitch_hz,
             pronunciation_fix=False,  # already verified & normalized by agent
             auto_match_language=True,
+            dynamic_prosody=req.dynamic_prosody,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Audio synthesis failed: {exc}")
@@ -328,6 +330,7 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
         "audio_id": audio_id,
         "voice": used_voice,
         "cache_hit": hit,
+        "dynamic_segments": dyn_segs,
         "target_locale": req.target_locale,
         "display_script": agent["display_script"] if "display_script" in agent else agent["display_text"],
         "spoken_script": agent["spoken_text"],
@@ -345,6 +348,7 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
             "X-Audio-Id": audio_id,
             "X-Cache-Hit": "true" if hit else "false",
             "X-Voice-Used": used_voice,
+            "X-Dynamic-Segments": str(dyn_segs),
             "X-Agent-Passed": "true" if agent["passed"] else "false",
             "X-Agent-Pass-Rate": str(agent["pass_rate"]),
             "X-Agent-Tokens": str(c["total_tokens"]),

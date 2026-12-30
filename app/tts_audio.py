@@ -4,13 +4,16 @@ pronunciation normalization, acronym spacing, ZWNJ repair & educator pacing.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import edge_tts
+import imageio_ffmpeg
 
 LANGUAGES: List[dict] = [
     {"locale": "en-IN", "name": "English (India)", "native": "Indian English", "code": "en"},
@@ -247,10 +250,118 @@ def default_voice_for_locale(locale: str) -> str:
     return READER_VOICES[0]["id"]
 
 
+def _volume_str(val: int) -> str:
+    return f"{max(-30, min(30, int(val))):+d}%"
+
+
+def _split_sentences_safe(text: str) -> List[str]:
+    """Split text into sentences without breaking decimals (3.3) or dotted acronyms (L.L.M.)."""
+    s = (text or "").strip()
+    if not s:
+        return []
+    # Split on . ? ! । followed by whitespace, skipping single-letter dotted acronyms
+    out: List[str] = []
+    start = 0
+    for m in re.finditer(r"([.?!।])\s+", s):
+        punct = m.group(1)
+        if punct == ".":
+            prefix = s[max(0, m.start() - 12) : m.end()].rstrip()
+            # Skip decimals (3.3) or dotted acronyms (L.L.M., D.G.X., A.P.I.)
+            if re.search(r"\d\.$", prefix) or _ACRONYM_DOT_END_RE.search(prefix):
+                continue
+        piece = s[start : m.start() + 1].strip()
+        if piece:
+            out.append(piece)
+        start = m.end()
+    tail = s[start:].strip()
+    if tail:
+        out.append(tail)
+    # Merge ultra-short fragments (<18 chars) with neighbor so rhythm stays smooth
+    merged: List[str] = []
+    for seg in out:
+        if merged and len(seg) < 18:
+            merged[-1] = f"{merged[-1]} {seg}"
+        else:
+            merged.append(seg)
+    return merged or [s]
+
+
+def _dynamic_sentence_prosody(
+    sent: str, idx: int, total: int, base_rate: int, base_pitch: int
+) -> Tuple[int, int, int, int]:
+    """Compute natural human (rate%, pitchHz, volume%, pause_after_ms) for each sentence."""
+    r_off, p_off, v_off, pause_ms = 0, 0, 0, 260
+    if sent.endswith("?"):
+        r_off, p_off, v_off, pause_ms = -2, 6, 3, 360
+    elif sent.endswith("!"):
+        r_off, p_off, v_off, pause_ms = 2, 5, 6, 340
+    elif idx == 0 and total > 1:
+        r_off, p_off, v_off, pause_ms = -3, 2, 4, 300
+    elif idx == total - 1 and total > 1:
+        r_off, p_off, v_off, pause_ms = -5, -4, 0, 120
+    elif re.search(r"\d|%|\bbillion\b|\bmillion\b|\baccuracy\b|\blatency\b", sent, re.IGNORECASE):
+        # Deliberate clarity on metrics & key findings
+        r_off, p_off, v_off, pause_ms = -5, -1, 4, 320
+    else:
+        # Gentle organic wave so consecutive sentences never sound identically flat
+        wave = [(-2, -1, 0), (3, 2, 2), (0, -2, 1), (-3, 1, 0)]
+        r_off, p_off, v_off = wave[idx % len(wave)]
+        pause_ms = 250
+    return (
+        max(-35, min(45, base_rate + r_off)),
+        max(-20, min(20, base_pitch + p_off)),
+        max(-15, min(15, v_off)),
+        pause_ms,
+    )
+
+
+def _concat_mp3_with_pauses(segments: List[Tuple[Path, int]], out_path: Path) -> None:
+    """Merge sentence MP3s with crisp real silence pauses via ffmpeg concat filter."""
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    if len(segments) == 1:
+        out_path.write_bytes(segments[0][0].read_bytes())
+        return
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    filter_parts: List[str] = []
+    stream_refs: List[str] = []
+    for i, (mp3_p, pause_ms) in enumerate(segments):
+        cmd.extend(["-i", str(mp3_p)])
+        pad_s = max(0.05, pause_ms / 1000.0)
+        filter_parts.append(
+            f"[{i}:a]aformat=sample_rates=24000:channel_layouts=mono,apad=pad_dur={pad_s:.3f}[a{i}]"
+        )
+        stream_refs.append(f"[a{i}]")
+    filter_complex = ";".join(filter_parts) + ";" + "".join(stream_refs) + f"concat=n={len(segments)}:v=0:a=1[out]"
+    cmd.extend([
+        "-filter_complex", filter_complex,
+        "-map", "[out]",
+        "-c:a", "libmp3lame",
+        "-b:a", "64k",
+        str(out_path),
+    ])
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        # Safe raw byte fallback
+        out_path.write_bytes(b"".join(p.read_bytes() for p, _ in segments))
+
+
 class AudioReader:
     def __init__(self, cache_dir: Path) -> None:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    async def _synth_segment(
+        self, text: str, vid: str, rate: str, pitch: str, volume: str
+    ) -> Tuple[Path, bool]:
+        key = hashlib.sha256(f"v3|{vid}|{rate}|{pitch}|{volume}|{text}".encode("utf-8")).hexdigest()[:24]
+        out_path = self.cache_dir / f"{key}.mp3"
+        if out_path.exists() and out_path.stat().st_size > 200:
+            return out_path, True
+        tmp = out_path.with_suffix(".part")
+        comm = edge_tts.Communicate(text, voice=vid, rate=rate, pitch=pitch, volume=volume)
+        await comm.save(str(tmp))
+        os.replace(tmp, out_path)
+        return out_path, False
 
     async def synthesize(
         self,
@@ -261,7 +372,8 @@ class AudioReader:
         pitch_hz: int = -2,
         pronunciation_fix: bool = True,
         auto_match_language: bool = True,
-    ) -> Tuple[Path, bool, str, str]:
+        dynamic_prosody: bool = True,
+    ) -> Tuple[Path, bool, str, str, int]:
         clean = (text or "").strip()[:3500]
         if not clean:
             raise ValueError("Empty text for audio synthesis.")
@@ -274,20 +386,43 @@ class AudioReader:
 
         spoken = normalize_for_speech(clean, add_pauses=True) if pronunciation_fix else clean
         v_locale = VOICE_MAP[vid]["locale"]
-        eff_rate = rate_percent + NATIVE_RATE_OFFSET.get(v_locale, 0)
-        rate = _rate_str(eff_rate)
-        pitch = _pitch_str(pitch_hz)
+        eff_base_rate = rate_percent + NATIVE_RATE_OFFSET.get(v_locale, 0)
 
-        key = hashlib.sha256(f"v2|{vid}|{rate}|{pitch}|{spoken}".encode("utf-8")).hexdigest()[:24]
-        out_path = self.cache_dir / f"{key}.mp3"
-        if out_path.exists() and out_path.stat().st_size > 256:
-            return out_path, True, vid, spoken
+        # Single-sentence fast path or disabled dynamic mode
+        sentences = _split_sentences_safe(spoken) if dynamic_prosody else [spoken]
+        if len(sentences) <= 1:
+            rate = _rate_str(eff_base_rate)
+            pitch = _pitch_str(pitch_hz)
+            seg_path, hit = await self._synth_segment(spoken, vid, rate, pitch, "+0%")
+            return seg_path, hit, vid, spoken, 1
 
-        tmp = out_path.with_suffix(".part")
-        comm = edge_tts.Communicate(spoken, voice=vid, rate=rate, pitch=pitch)
-        await comm.save(str(tmp))
-        os.replace(tmp, out_path)
-        return out_path, False, vid, spoken
+        # Multi-sentence DYNAMIC prosody synthesis (parallel + real silence pauses!)
+        merged_key = hashlib.sha256(
+            f"dyn3|{vid}|{eff_base_rate}|{pitch_hz}|{spoken}".encode("utf-8")
+        ).hexdigest()[:24]
+        merged_path = self.cache_dir / f"dyn_{merged_key}.mp3"
+        if merged_path.exists() and merged_path.stat().st_size > 256:
+            return merged_path, True, vid, spoken, len(sentences)
+
+        sem = asyncio.Semaphore(4)
+        total_n = len(sentences)
+
+        async def _worker(idx: int, sent: str) -> Tuple[int, Path, bool, int]:
+            async with sem:
+                r_val, p_val, v_val, pause_ms = _dynamic_sentence_prosody(
+                    sent, idx, total_n, eff_base_rate, pitch_hz
+                )
+                p, hit = await self._synth_segment(
+                    sent, vid, _rate_str(r_val), _pitch_str(p_val), _volume_str(v_val)
+                )
+                return idx, p, hit, pause_ms
+
+        results = await asyncio.gather(*(_worker(i, s) for i, s in enumerate(sentences)))
+        results.sort(key=lambda x: x[0])
+        all_hits = all(x[2] for x in results)
+        seg_list = [(x[1], x[3]) for x in results]
+        await asyncio.to_thread(_concat_mp3_with_pauses, seg_list, merged_path)
+        return merged_path, all_hits, vid, spoken, len(sentences)
 
     def cache_stats(self) -> Dict[str, float]:
         files = list(self.cache_dir.glob("*.mp3"))

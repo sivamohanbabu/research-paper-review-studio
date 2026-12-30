@@ -87,6 +87,10 @@
             <input type="checkbox" id="pronFixToggle" checked style="accent-color:#09090b;" />
             <span>Accurate pronunciation (AI/tech + pauses)</span>
           </label>
+          <label class="select-label" style="display:flex;align-items:center;gap:7px;cursor:pointer;margin-bottom:6px;">
+            <input type="checkbox" id="dynamicProsodyToggle" checked style="accent-color:#09090b;" />
+            <span>Dynamic human voice (anti-robotic pitch/pace)</span>
+          </label>
           <label class="select-label" style="display:flex;align-items:center;gap:7px;cursor:pointer;margin-bottom:10px;">
             <input type="checkbox" id="autoTranslateToggle" style="accent-color:#09090b;" />
             <span>Auto-translate to selected language</span>
@@ -341,6 +345,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.8"></script>
+  <script type="module" src="/static/app.js?v=1.9"></script>
 </body>
 </html>

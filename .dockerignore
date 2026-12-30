@@ -1,0 +1,10 @@
+.git
+.cache
+outputs
+__pycache__
+*.pyc
+*.mp3
+*.wav
+*.pdf
+.env
+.env.*

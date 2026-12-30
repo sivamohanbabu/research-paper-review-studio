@@ -235,6 +235,8 @@
           <button type="button" class="tab-btn" data-tab="references">Reference Papers (<span id="tabCountRefs">0</span>)</button>
           <button type="button" class="tab-btn" data-tab="dictionary">Dictionary (<span id="tabCountDict">0</span>)</button>
           <button type="button" class="tab-btn" data-tab="news">Latest News (<span id="tabCountNews">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="github">GitHub Repos (<span id="tabCountGithub">0</span>)</button>
+          <button type="button" class="tab-btn" data-tab="youtube">YouTube (<span id="tabCountYoutube">0</span>)</button>
         </div>
 
         <!-- Tab: All Resources -->
@@ -246,6 +248,8 @@
                 <option value="all">All Types</option>
                 <option value="paper">Papers Only</option>
                 <option value="news">News Only</option>
+                <option value="github">GitHub Repos</option>
+                <option value="youtube">YouTube Videos</option>
               </select>
               <select id="allYearFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter all resources by year">
                 <option value="all">All Years</option>
@@ -339,12 +343,34 @@
             <div class="empty-state" style="grid-column:1/-1;">Search a topic or upload a PDF to load fresh related news stories.</div>
           </div>
         </section>
+
+        <!-- Tab: GitHub Repositories -->
+        <section class="section-card hidden" id="tab-github">
+          <div class="card-head">
+            <h2>Related Open-Source GitHub Repositories</h2>
+            <span class="badge" id="githubCountBadge">0 repos</span>
+          </div>
+          <div class="resource-grid" id="githubGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Search a topic or upload a PDF to discover real starred GitHub repositories.</div>
+          </div>
+        </section>
+
+        <!-- Tab: YouTube Related Videos -->
+        <section class="section-card hidden" id="tab-youtube">
+          <div class="card-head">
+            <h2>Related YouTube Lectures &amp; Tutorials</h2>
+            <span class="badge" id="youtubeCountBadge">0 videos</span>
+          </div>
+          <div class="resource-grid" id="youtubeGrid">
+            <div class="empty-state" style="grid-column:1/-1;">Search a topic or upload a PDF to find real related YouTube links.</div>
+          </div>
+        </section>
       </section>
     </main>
 
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.9"></script>
+  <script type="module" src="/static/app.js?v=2.0"></script>
 </body>
 </html>

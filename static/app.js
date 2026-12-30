@@ -9,6 +9,8 @@ const state = {
   currentPaper: null,    // full uploaded/analyzed payload
   references: [],
   news: [],
+  github: [],
+  youtube: [],
   featured: [],
   chunks: [],
   dictionary: [],
@@ -94,6 +96,8 @@ const el = {
   tabCountRefs: document.getElementById("tabCountRefs"),
   tabCountDict: document.getElementById("tabCountDict"),
   tabCountNews: document.getElementById("tabCountNews"),
+  tabCountGithub: document.getElementById("tabCountGithub"),
+  tabCountYoutube: document.getElementById("tabCountYoutube"),
 
   resourcesMeta: document.getElementById("resourcesMeta"),
   keywordChips: document.getElementById("keywordChips"),
@@ -117,6 +121,10 @@ const el = {
   dictCountBadge: document.getElementById("dictCountBadge"),
   newsGrid: document.getElementById("newsGrid"),
   newsCountBadge: document.getElementById("newsCountBadge"),
+  githubGrid: document.getElementById("githubGrid"),
+  githubCountBadge: document.getElementById("githubCountBadge"),
+  youtubeGrid: document.getElementById("youtubeGrid"),
+  youtubeCountBadge: document.getElementById("youtubeCountBadge"),
   toast: document.getElementById("toast"),
 };
 
@@ -136,7 +144,7 @@ function switchTab(name) {
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === name);
   });
-  ["resources", "review", "chunks", "references", "dictionary", "news"].forEach((t) => {
+  ["resources", "review", "chunks", "references", "dictionary", "news", "github", "youtube"].forEach((t) => {
     document.getElementById(`tab-${t}`)?.classList.toggle("hidden", t !== name);
   });
 }
@@ -622,7 +630,10 @@ function makeResourceCard(item) {
   cite.style.fontSize = "0.66rem";
   cite.style.color = "var(--text-dim)";
   if (item.citations != null && item.citations > 0) {
-    cite.textContent = item.kind === "paper" ? `${item.citations} cites` : `${item.citations} pts`;
+    cite.textContent =
+      item.kind === "paper" ? `${item.citations} cites`
+      : item.kind === "github" ? `★ ${item.citations.toLocaleString()}`
+      : `${item.citations} pts`;
   }
   top.append(badge, cite);
 
@@ -815,12 +826,27 @@ el.newsMonthFilter?.addEventListener("change", applyNewsFilters);
 el.newsSourceFilter?.addEventListener("change", applyNewsFilters);
 
 function renderAllResourceGrids() {
-  const all = state.featured.length ? state.featured : [...state.references, ...state.news];
-  const total = state.references.length + state.news.length;
+  const all = state.featured.length ? state.featured : [...state.references, ...state.news, ...state.github, ...state.youtube];
+  const total = state.references.length + state.news.length + state.github.length + state.youtube.length;
   el.kpiResources.textContent = String(total);
   el.topResourceCount.textContent = String(total);
   el.tabCountRefs.textContent = String(state.references.length);
   el.tabCountNews.textContent = String(state.news.length);
+  if (el.tabCountGithub) el.tabCountGithub.textContent = String(state.github.length);
+  if (el.tabCountYoutube) el.tabCountYoutube.textContent = String(state.youtube.length);
+  if (el.githubCountBadge) el.githubCountBadge.textContent = `${state.github.length} repos`;
+  if (el.youtubeCountBadge) el.youtubeCountBadge.textContent = `${state.youtube.length} videos`;
+
+  if (el.githubGrid) {
+    el.githubGrid.innerHTML = "";
+    if (state.github.length) state.github.forEach((it) => el.githubGrid.appendChild(makeResourceCard(it)));
+    else el.githubGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No GitHub repos found.</div>`;
+  }
+  if (el.youtubeGrid) {
+    el.youtubeGrid.innerHTML = "";
+    if (state.youtube.length) state.youtube.forEach((it) => el.youtubeGrid.appendChild(makeResourceCard(it)));
+    else el.youtubeGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No YouTube videos found.</div>`;
+  }
 
   populateYearOptions(el.allYearFilter, all);
   populateMonthOptions(el.allMonthFilter, all, el.allYearFilter?.value || "all");
@@ -919,6 +945,8 @@ function applyPaperPayload(data) {
   state.dictionary = data.dictionary || [];
   state.references = data.references || [];
   state.news = data.news || [];
+  state.github = data.github || [];
+  state.youtube = data.youtube || [];
   state.featured = data.featured_resources || [];
 
   const rv = data.review || {};
@@ -977,6 +1005,8 @@ async function runSearch(query) {
     if (!r.ok) throw new Error(d.detail || "Search failed");
     state.references = d.papers || [];
     state.news = d.news || [];
+    state.github = d.github || [];
+    state.youtube = d.youtube || [];
     state.featured = d.featured_resources || [];
     const srcBreak = Object.entries(d.source_counts || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
     el.resourcesMeta.textContent = `Query "${d.query}": ${d.total_resources} real resources (${srcBreak}) in ${d.elapsed_ms} ms`;

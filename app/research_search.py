@@ -255,13 +255,153 @@ async def search_latest_news(query: str, max_results: int = 8) -> List[dict]:
     return merged
 
 
+async def search_github_repos(query: str, max_results: int = 15) -> List[dict]:
+    """Fetch real top GitHub repositories related to the research topic (free public API)."""
+    url = f"https://api.github.com/search/repositories?q={quote_plus(query)}&sort=stars&order=desc&per_page={max_results}"
+    out: List[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            r = await client.get(
+                url,
+                headers={"User-Agent": "ScholarStudio/2.0", "Accept": "application/vnd.github+json"},
+            )
+            if r.status_code != 200:
+                return []
+            for repo in (r.json().get("items") or [])[:max_results]:
+                name = repo.get("full_name") or repo.get("name") or ""
+                link = repo.get("html_url") or ""
+                if not name or not link:
+                    continue
+                pub_iso, pub_disp = _format_full_date(repo.get("created_at") or "")
+                upd_iso, upd_disp = _format_full_date(repo.get("pushed_at") or repo.get("updated_at") or "")
+                if upd_disp and upd_disp == pub_disp:
+                    upd_disp = ""
+                lang = repo.get("language") or "Code"
+                stars = int(repo.get("stargazers_count") or 0)
+                desc = _clean_text(repo.get("description") or "")
+                out.append({
+                    "id": f"gh_{repo.get('id')}",
+                    "title": name,
+                    "authors": lang,
+                    "year": (upd_iso or pub_iso)[:4] if (upd_iso or pub_iso) else "",
+                    "published": pub_disp,
+                    "updated": upd_disp,
+                    "sort_date": upd_iso or pub_iso,
+                    "venue": f"GitHub · {lang}",
+                    "citations": stars,
+                    "abstract": desc[:380] or f"Open-source {lang} repository with {stars:,} stars.",
+                    "url": link,
+                    "pdf_url": "",
+                    "source": "GitHub",
+                    "kind": "github",
+                })
+    except Exception:
+        return []
+    return out
+
+
+async def search_youtube_videos(query: str, max_results: int = 12) -> List[dict]:
+    """Fetch real related YouTube video links via public search page (no API key required).
+    Falls back to direct YouTube search URL card if markup is unavailable — never fabricates videos.
+    """
+    search_url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
+    out: List[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            r = await client.get(
+                search_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+            )
+            if r.status_code == 200:
+                m = re.search(r"var ytInitialData\s*=\s*(\{.*?\});</script>", r.text)
+                if m:
+                    import json as _json
+                    data = _json.loads(m.group(1))
+                    contents = (
+                        data.get("contents", {})
+                        .get("twoColumnSearchResultsRenderer", {})
+                        .get("primaryContents", {})
+                        .get("sectionListRenderer", {})
+                        .get("contents", [])
+                    )
+                    seen_ids = set()
+                    for sec in contents:
+                        items = sec.get("itemSectionRenderer", {}).get("contents", [])
+                        for it in items:
+                            vr = it.get("videoRenderer")
+                            if not vr:
+                                continue
+                            vid = vr.get("videoId") or ""
+                            if not vid or vid in seen_ids:
+                                continue
+                            seen_ids.add(vid)
+                            title_runs = (vr.get("title") or {}).get("runs") or []
+                            title = "".join(x.get("text", "") for x in title_runs).strip()
+                            if not title:
+                                continue
+                            owner_runs = (vr.get("ownerText") or {}).get("runs") or []
+                            channel = "".join(x.get("text", "") for x in owner_runs).strip()
+                            pub_text = (vr.get("publishedTimeText") or {}).get("simpleText") or ""
+                            dur_text = (vr.get("lengthText") or {}).get("simpleText") or ""
+                            view_text = (vr.get("viewCountText") or {}).get("simpleText") or ""
+                            snip_runs = ((vr.get("detailedMetadataSnippets") or [{}])[0].get("snippetText") or {}).get("runs") or []
+                            snip = "".join(x.get("text", "") for x in snip_runs).strip()
+                            out.append({
+                                "id": f"yt_{vid}",
+                                "title": title,
+                                "authors": channel,
+                                "year": "",
+                                "published": pub_text,
+                                "updated": "",
+                                "sort_date": "",
+                                "venue": f"YouTube{f' · {dur_text}' if dur_text else ''}",
+                                "citations": None,
+                                "abstract": " · ".join(x for x in (view_text, snip) if x)[:360] or "Watch video on YouTube.",
+                                "url": f"https://www.youtube.com/watch?v={vid}",
+                                "pdf_url": "",
+                                "source": "YouTube",
+                                "kind": "youtube",
+                            })
+                            if len(out) >= max_results:
+                                break
+                        if len(out) >= max_results:
+                            break
+    except Exception:
+        pass
+
+    # Always guarantee at least a direct real YouTube search link (never fake video IDs)
+    if not out:
+        out.append({
+            "id": f"yt_search_{abs(hash(query)) & 0xfffffff}",
+            "title": f"YouTube Search: {query}",
+            "authors": "YouTube",
+            "year": "",
+            "published": "",
+            "updated": "",
+            "sort_date": "",
+            "venue": "YouTube Search",
+            "citations": None,
+            "abstract": f"Open real YouTube lectures, demos & tutorials for '{query}'.",
+            "url": search_url,
+            "pdf_url": "",
+            "source": "YouTube",
+            "kind": "youtube",
+        })
+    return out
+
+
 async def gather_resources(query: str, min_total: int = 20) -> dict:
-    """Pull large real result sets from arXiv, OpenAlex, Google News & HN with NO fake values."""
+    """Pull real papers (arXiv + OpenAlex), latest news, GitHub repos & YouTube links concurrently."""
     clean_q = (query or "").strip() or "large language models"
-    arxiv_res, oa_res, news_res = await asyncio.gather(
+    arxiv_res, oa_res, news_res, github_res, youtube_res = await asyncio.gather(
         search_arxiv(clean_q, max_results=45),
         search_openalex(clean_q, max_results=45),
         search_latest_news(clean_q, max_results=30),
+        search_github_repos(clean_q, max_results=15),
+        search_youtube_videos(clean_q, max_results=12),
     )
 
     seen_titles = set()
@@ -273,10 +413,13 @@ async def gather_resources(query: str, min_total: int = 20) -> dict:
         seen_titles.add(key)
         papers.append(p)
 
-    # Sort papers, news, and combined strictly latest -> oldest (missing dates last)
     papers.sort(key=lambda x: x.get("sort_date") or "", reverse=True)
     news_res.sort(key=lambda x: x.get("sort_date") or "", reverse=True)
-    combined = sorted(papers + news_res, key=lambda x: x.get("sort_date") or "", reverse=True)
+    github_res.sort(key=lambda x: x.get("citations") or 0, reverse=True)
+
+    # Combine dated papers/news newest-first, followed by GitHub repos & YouTube videos
+    dated_items = sorted(papers + news_res, key=lambda x: x.get("sort_date") or "", reverse=True)
+    combined = dated_items + github_res + youtube_res
 
     source_counts: Dict[str, int] = {}
     for item in combined:
@@ -287,6 +430,8 @@ async def gather_resources(query: str, min_total: int = 20) -> dict:
         "query": clean_q,
         "papers": papers,
         "news": news_res,
+        "github": github_res,
+        "youtube": youtube_res,
         "source_counts": source_counts,
         "total_resources": len(combined),
         "featured_resources": combined,

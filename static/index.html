@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=2.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.2" />
 </head>
 <body>
   <div class="app-shell">
@@ -299,11 +299,35 @@
               </select>
               <select id="paperSortSelect" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Sort papers">
                 <option value="latest" selected>Latest First</option>
+                <option value="relevant">Most Relevant to Requirement</option>
                 <option value="oldest">Oldest First</option>
                 <option value="cited">Most Cited</option>
               </select>
               <span class="badge" id="refsCountBadge">0 papers</span>
             </div>
+          </div>
+
+          <div class="req-search-box">
+            <div class="search-row">
+              <input
+                type="search"
+                id="reqSearchInput"
+                class="studio-input"
+                placeholder="Enter your exact requirement to rank &amp; find matching papers (e.g. low latency quantization, telugu tts, open source survey)..."
+              />
+              <button type="button" class="btn-primary btn-sm" id="reqRankBtn">Rank Matches</button>
+              <button type="button" class="btn-secondary btn-sm" id="reqDeepSearchBtn" title="Run a fresh live search combining the current paper topic with your requirement">Search Live ↗</button>
+              <button type="button" class="btn-ghost btn-sm" id="reqClearBtn">Clear</button>
+            </div>
+            <div class="chip-row" id="reqQuickChips">
+              <button type="button" class="chip" data-req="low latency fast real-time">Low Latency / Fast</button>
+              <button type="button" class="chip" data-req="open source code github">Open-Source / Code</button>
+              <button type="button" class="chip" data-req="benchmark accuracy evaluation comparison">Benchmarks / Accuracy</button>
+              <button type="button" class="chip" data-req="survey review overview">Survey / Review</button>
+              <button type="button" class="chip" data-req="multilingual indian telugu hindi">Multilingual / Indic</button>
+              <button type="button" class="chip" data-req="quantization compression efficient small">Efficient / Quantized</button>
+            </div>
+            <p class="bm-empty mono hidden" id="reqStatusLine"></p>
           </div>
           <div class="resource-grid" id="referencesGrid">
             <div class="empty-state" style="grid-column:1/-1;">Upload or search a paper to compute relevant reference papers.</div>
@@ -372,6 +396,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=2.1"></script>
+  <script type="module" src="/static/app.js?v=2.2"></script>
 </body>
 </html>

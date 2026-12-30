@@ -116,6 +116,11 @@ const el = {
   allMonthFilter: document.getElementById("allMonthFilter"),
   paperYearFilter: document.getElementById("paperYearFilter"),
   paperSortSelect: document.getElementById("paperSortSelect"),
+  reqSearchInput: document.getElementById("reqSearchInput"),
+  reqRankBtn: document.getElementById("reqRankBtn"),
+  reqDeepSearchBtn: document.getElementById("reqDeepSearchBtn"),
+  reqClearBtn: document.getElementById("reqClearBtn"),
+  reqStatusLine: document.getElementById("reqStatusLine"),
   newsYearFilter: document.getElementById("newsYearFilter"),
   newsMonthFilter: document.getElementById("newsMonthFilter"),
   newsSourceFilter: document.getElementById("newsSourceFilter"),
@@ -701,9 +706,23 @@ function makeResourceCard(item) {
   ].filter(Boolean).join(" · ");
   meta.textContent = [dateMeta, item.authors, item.venue].filter(Boolean).join(" · ");
 
+  if (item._matchScore != null && item._matchScore > 0) {
+    const mp = document.createElement("span");
+    mp.className = "req-match-pill";
+    mp.textContent = `${item._matchScore}% match`;
+    top.appendChild(mp);
+  }
+
   const abs = document.createElement("p");
   abs.className = "res-abs";
   abs.textContent = item.abstract || "";
+
+  let matchedEl = null;
+  if (item._matchedTerms && item._matchedTerms.length) {
+    matchedEl = document.createElement("div");
+    matchedEl.className = "req-matched-terms";
+    matchedEl.textContent = `Matched: ${item._matchedTerms.join(", ")}`;
+  }
 
   const actions = document.createElement("div");
   actions.className = "res-actions";
@@ -742,7 +761,9 @@ function makeResourceCard(item) {
   audioBtn.addEventListener("click", () => playAudioText(`${item.title}. ${item.abstract || ""}`, item.title));
   actions.appendChild(audioBtn);
 
-  card.append(top, title, meta, abs, actions);
+  card.append(top, title, meta, abs);
+  if (matchedEl) card.appendChild(matchedEl);
+  card.appendChild(actions);
   return card;
 }
 
@@ -826,22 +847,122 @@ function applyAllResourceFilters() {
   el.tabCountRes.textContent = String(filtered.length);
 }
 
+const REQ_STOPWORDS = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "about", "what", "how", "using", "need", "want", "find", "show", "get", "best", "most", "based", "without", "only"]);
+
+function tokenizeRequirement(raw) {
+  return [...new Set(
+    (raw || "").toLowerCase().split(/[^a-z0-9\-]+/).filter((t) => t.length >= 2 && !REQ_STOPWORDS.has(t))
+  )];
+}
+
+function scoreItemByRequirement(item, reqTokens) {
+  if (!reqTokens.length) return { score: null, matched: [] };
+  const titleLc = (item.title || "").toLowerCase();
+  const absLc = (item.abstract || "").toLowerCase();
+  const metaLc = `${item.venue || ""} ${item.authors || ""}`.toLowerCase();
+  const matched = [];
+  let weighted = 0;
+  let maxWeight = 0;
+  for (const tok of reqTokens) {
+    maxWeight += 3;
+    if (titleLc.includes(tok)) {
+      weighted += 3;
+      matched.push(tok);
+    } else if (absLc.includes(tok)) {
+      weighted += 2;
+      matched.push(tok);
+    } else if (metaLc.includes(tok)) {
+      weighted += 1;
+      matched.push(tok);
+    }
+  }
+  const pct = maxWeight > 0 ? Math.min(100, Math.round((weighted / maxWeight) * 100)) : 0;
+  return { score: pct, matched };
+}
+
 function applyPaperFilters() {
   const yearVal = el.paperYearFilter?.value || "all";
   const sortVal = el.paperSortSelect?.value || "latest";
-  let list = state.references.filter((it) => yearVal === "all" || getItemYear(it) === yearVal);
-  if (sortVal === "oldest") {
-    list = [...list].sort((a, b) => (a.sort_date || "9999").localeCompare(b.sort_date || "9999"));
-  } else if (sortVal === "cited") {
-    list = [...list].sort((a, b) => (b.citations || 0) - (a.citations || 0));
-  } else {
-    list = [...list].sort((a, b) => (b.sort_date || "").localeCompare(a.sort_date || ""));
+  const reqRaw = (el.reqSearchInput?.value || "").trim();
+  const reqTokens = tokenizeRequirement(reqRaw);
+
+  let list = state.references
+    .filter((it) => yearVal === "all" || getItemYear(it) === yearVal)
+    .map((it) => {
+      const { score, matched } = scoreItemByRequirement(it, reqTokens);
+      return { ...it, _matchScore: score, _matchedTerms: matched };
+    });
+
+  if (reqTokens.length) {
+    const matchedOnly = list.filter((x) => (x._matchScore || 0) > 0);
+    if (sortVal === "relevant" || el.reqStatusLine) {
+      el.reqStatusLine.classList.remove("hidden");
+      el.reqStatusLine.textContent =
+        `${matchedOnly.length} / ${list.length} reference papers match "${reqRaw}" (keywords: ${reqTokens.join(", ")})`;
+    }
+    if (sortVal === "relevant") {
+      list = matchedOnly.length ? matchedOnly : list;
+      list.sort((a, b) => (b._matchScore || 0) - (a._matchScore || 0) || (b.sort_date || "").localeCompare(a.sort_date || ""));
+    }
+  } else if (el.reqStatusLine) {
+    el.reqStatusLine.classList.add("hidden");
   }
+
+  if (sortVal === "oldest") {
+    list.sort((a, b) => (a.sort_date || "9999").localeCompare(b.sort_date || "9999"));
+  } else if (sortVal === "cited") {
+    list.sort((a, b) => (b.citations || 0) - (a.citations || 0));
+  } else if (sortVal === "latest") {
+    list.sort((a, b) => (b.sort_date || "").localeCompare(a.sort_date || ""));
+  }
+
   el.refsCountBadge.textContent = `${list.length} / ${state.references.length} papers`;
   el.referencesGrid.innerHTML = "";
   if (list.length) list.forEach((it) => el.referencesGrid.appendChild(makeResourceCard(it)));
-  else el.referencesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No papers found for ${yearVal}.</div>`;
+  else el.referencesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No papers found matching your filter/requirement.</div>`;
 }
+
+function triggerRequirementRank() {
+  if (el.reqSearchInput?.value?.trim() && el.paperSortSelect) {
+    el.paperSortSelect.value = "relevant";
+  }
+  applyPaperFilters();
+}
+
+el.reqRankBtn?.addEventListener("click", triggerRequirementRank);
+el.reqSearchInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); triggerRequirementRank(); }
+});
+el.reqClearBtn?.addEventListener("click", () => {
+  if (el.reqSearchInput) el.reqSearchInput.value = "";
+  document.querySelectorAll("#reqQuickChips .chip").forEach((c) => c.classList.remove("active"));
+  if (el.paperSortSelect) el.paperSortSelect.value = "latest";
+  applyPaperFilters();
+});
+document.querySelectorAll("#reqQuickChips .chip").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#reqQuickChips .chip").forEach((c) => c.classList.remove("active"));
+    btn.classList.add("active");
+    if (el.reqSearchInput) el.reqSearchInput.value = btn.dataset.req || "";
+    triggerRequirementRank();
+  });
+});
+el.reqDeepSearchBtn?.addEventListener("click", async () => {
+  const req = (el.reqSearchInput?.value || "").trim();
+  const baseTopic =
+    (state.currentPaper?.review?.keywords || []).slice(0, 2).join(" ") ||
+    (el.searchInput?.value || "").trim();
+  const combined = [baseTopic, req].filter(Boolean).join(" ").trim();
+  if (!combined) {
+    toast("Type a requirement or search topic first.");
+    return;
+  }
+  el.searchInput.value = combined;
+  await runSearch(combined);
+  if (el.paperSortSelect) el.paperSortSelect.value = "relevant";
+  switchTab("references");
+  applyPaperFilters();
+});
 
 function applyNewsFilters() {
   const yearVal = el.newsYearFilter?.value || "all";

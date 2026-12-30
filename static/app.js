@@ -89,6 +89,14 @@ const el = {
   chunkList: document.getElementById("chunkList"),
   referencesGrid: document.getElementById("referencesGrid"),
   refsCountBadge: document.getElementById("refsCountBadge"),
+  allTypeFilter: document.getElementById("allTypeFilter"),
+  allYearFilter: document.getElementById("allYearFilter"),
+  allMonthFilter: document.getElementById("allMonthFilter"),
+  paperYearFilter: document.getElementById("paperYearFilter"),
+  paperSortSelect: document.getElementById("paperSortSelect"),
+  newsYearFilter: document.getElementById("newsYearFilter"),
+  newsMonthFilter: document.getElementById("newsMonthFilter"),
+  newsSourceFilter: document.getElementById("newsSourceFilter"),
   dictGrid: document.getElementById("dictGrid"),
   dictCountBadge: document.getElementById("dictCountBadge"),
   newsGrid: document.getElementById("newsGrid"),
@@ -542,29 +550,154 @@ function makeResourceCard(item) {
   return card;
 }
 
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function getItemYear(it) {
+  const sd = it.sort_date || "";
+  if (/^\d{4}/.test(sd)) return sd.slice(0, 4);
+  return /^\d{4}$/.test(it.year || "") ? it.year : "";
+}
+
+function getItemYearMonth(it) {
+  const sd = it.sort_date || "";
+  const m = sd.match(/^(\d{4})-(\d{2})/);
+  if (m && m[2] !== "00") return `${m[1]}-${m[2]}`;
+  return "";
+}
+
+function formatMonthLabel(ym) {
+  const [y, mo] = ym.split("-");
+  const idx = Math.max(0, Math.min(11, Number(mo) - 1));
+  return `${MONTH_NAMES[idx]} ${y}`;
+}
+
+function populateYearOptions(selectEl, items) {
+  if (!selectEl) return;
+  const prev = selectEl.value || "all";
+  const counts = {};
+  for (const it of items) {
+    const y = getItemYear(it);
+    if (y) counts[y] = (counts[y] || 0) + 1;
+  }
+  const years = Object.keys(counts).sort((a, b) => b.localeCompare(a));
+  selectEl.innerHTML = `<option value="all">All Years (${items.length})</option>`;
+  for (const y of years) {
+    const opt = document.createElement("option");
+    opt.value = y;
+    opt.textContent = `${y} (${counts[y]})`;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = years.includes(prev) ? prev : "all";
+}
+
+function populateMonthOptions(selectEl, items, yearVal) {
+  if (!selectEl) return;
+  const prev = selectEl.value || "all";
+  const counts = {};
+  for (const it of items) {
+    if (yearVal !== "all" && getItemYear(it) !== yearVal) continue;
+    const ym = getItemYearMonth(it);
+    if (ym) counts[ym] = (counts[ym] || 0) + 1;
+  }
+  const months = Object.keys(counts).sort((a, b) => b.localeCompare(a));
+  selectEl.innerHTML = `<option value="all">All Months</option>`;
+  for (const ym of months) {
+    const opt = document.createElement("option");
+    opt.value = ym;
+    opt.textContent = `${formatMonthLabel(ym)} (${counts[ym]})`;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = months.includes(prev) ? prev : "all";
+}
+
+function applyAllResourceFilters() {
+  const all = state.featured.length ? state.featured : [...state.references, ...state.news];
+  const typeVal = el.allTypeFilter?.value || "all";
+  const yearVal = el.allYearFilter?.value || "all";
+  const monthVal = el.allMonthFilter?.value || "all";
+  const filtered = all.filter((it) => {
+    if (typeVal !== "all" && it.kind !== typeVal) return false;
+    if (yearVal !== "all" && getItemYear(it) !== yearVal) return false;
+    if (monthVal !== "all" && getItemYearMonth(it) !== monthVal) return false;
+    return true;
+  });
+  el.allResourcesGrid.innerHTML = "";
+  if (filtered.length) {
+    filtered.forEach((it) => el.allResourcesGrid.appendChild(makeResourceCard(it)));
+  } else {
+    el.allResourcesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No resources match the selected filter.</div>`;
+  }
+  el.tabCountRes.textContent = String(filtered.length);
+}
+
+function applyPaperFilters() {
+  const yearVal = el.paperYearFilter?.value || "all";
+  const sortVal = el.paperSortSelect?.value || "latest";
+  let list = state.references.filter((it) => yearVal === "all" || getItemYear(it) === yearVal);
+  if (sortVal === "oldest") {
+    list = [...list].sort((a, b) => (a.sort_date || "9999").localeCompare(b.sort_date || "9999"));
+  } else if (sortVal === "cited") {
+    list = [...list].sort((a, b) => (b.citations || 0) - (a.citations || 0));
+  } else {
+    list = [...list].sort((a, b) => (b.sort_date || "").localeCompare(a.sort_date || ""));
+  }
+  el.refsCountBadge.textContent = `${list.length} / ${state.references.length} papers`;
+  el.referencesGrid.innerHTML = "";
+  if (list.length) list.forEach((it) => el.referencesGrid.appendChild(makeResourceCard(it)));
+  else el.referencesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No papers found for ${yearVal}.</div>`;
+}
+
+function applyNewsFilters() {
+  const yearVal = el.newsYearFilter?.value || "all";
+  const monthVal = el.newsMonthFilter?.value || "all";
+  const srcVal = el.newsSourceFilter?.value || "all";
+  const list = state.news.filter((it) => {
+    if (yearVal !== "all" && getItemYear(it) !== yearVal) return false;
+    if (monthVal !== "all" && getItemYearMonth(it) !== monthVal) return false;
+    if (srcVal !== "all" && it.source !== srcVal) return false;
+    return true;
+  });
+  el.newsCountBadge.textContent = `${list.length} / ${state.news.length} stories`;
+  el.newsGrid.innerHTML = "";
+  if (list.length) list.forEach((it) => el.newsGrid.appendChild(makeResourceCard(it)));
+  else el.newsGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No news stories match the selected date/source filter.</div>`;
+}
+
+el.allTypeFilter?.addEventListener("change", applyAllResourceFilters);
+el.allYearFilter?.addEventListener("change", () => {
+  const all = state.featured.length ? state.featured : [...state.references, ...state.news];
+  populateMonthOptions(el.allMonthFilter, all, el.allYearFilter.value);
+  applyAllResourceFilters();
+});
+el.allMonthFilter?.addEventListener("change", applyAllResourceFilters);
+
+el.paperYearFilter?.addEventListener("change", applyPaperFilters);
+el.paperSortSelect?.addEventListener("change", applyPaperFilters);
+
+el.newsYearFilter?.addEventListener("change", () => {
+  populateMonthOptions(el.newsMonthFilter, state.news, el.newsYearFilter.value);
+  applyNewsFilters();
+});
+el.newsMonthFilter?.addEventListener("change", applyNewsFilters);
+el.newsSourceFilter?.addEventListener("change", applyNewsFilters);
+
 function renderAllResourceGrids() {
+  const all = state.featured.length ? state.featured : [...state.references, ...state.news];
   const total = state.references.length + state.news.length;
   el.kpiResources.textContent = String(total);
   el.topResourceCount.textContent = String(total);
-  el.tabCountRes.textContent = String(state.featured.length);
   el.tabCountRefs.textContent = String(state.references.length);
   el.tabCountNews.textContent = String(state.news.length);
-  el.refsCountBadge.textContent = `${state.references.length} papers`;
-  el.newsCountBadge.textContent = `${state.news.length} stories`;
 
-  el.allResourcesGrid.innerHTML = "";
-  const feat = state.featured.length ? state.featured : [...state.references, ...state.news];
-  if (feat.length) {
-    feat.forEach((it) => el.allResourcesGrid.appendChild(makeResourceCard(it)));
-  } else {
-    el.allResourcesGrid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No resources loaded yet.</div>`;
-  }
+  populateYearOptions(el.allYearFilter, all);
+  populateMonthOptions(el.allMonthFilter, all, el.allYearFilter?.value || "all");
+  populateYearOptions(el.paperYearFilter, state.references);
+  populateYearOptions(el.newsYearFilter, state.news);
+  populateMonthOptions(el.newsMonthFilter, state.news, el.newsYearFilter?.value || "all");
 
-  el.referencesGrid.innerHTML = "";
-  state.references.forEach((it) => el.referencesGrid.appendChild(makeResourceCard(it)));
-
-  el.newsGrid.innerHTML = "";
-  state.news.forEach((it) => el.newsGrid.appendChild(makeResourceCard(it)));
+  applyAllResourceFilters();
+  applyPaperFilters();
+  applyNewsFilters();
 }
 
 function renderChunks(filter = "") {

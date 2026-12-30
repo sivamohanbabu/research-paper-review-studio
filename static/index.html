@@ -204,11 +204,24 @@
           <button type="button" class="tab-btn" data-tab="news">Latest News (<span id="tabCountNews">0</span>)</button>
         </div>
 
-        <!-- Tab: All Resources (Always shows >= 10 combined papers + latest news) -->
+        <!-- Tab: All Resources -->
         <section class="section-card" id="tab-resources">
           <div class="card-head">
             <h2>All Retrieved Resources (Papers + Latest News)</h2>
-            <span class="badge" id="resourcesMeta">Search or upload a PDF to load 10+ live resources</span>
+            <div class="card-actions">
+              <select id="allTypeFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter resource type">
+                <option value="all">All Types</option>
+                <option value="paper">Papers Only</option>
+                <option value="news">News Only</option>
+              </select>
+              <select id="allYearFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter all resources by year">
+                <option value="all">All Years</option>
+              </select>
+              <select id="allMonthFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter all resources by month">
+                <option value="all">All Months</option>
+              </select>
+              <span class="badge" id="resourcesMeta">Search or upload a PDF to load live resources</span>
+            </div>
           </div>
           <div class="chip-row" id="keywordChips" style="margin-bottom:10px;"></div>
           <div class="resource-grid" id="allResourcesGrid">
@@ -242,7 +255,17 @@
         <section class="section-card hidden" id="tab-references">
           <div class="card-head">
             <h2>Relevant Reference Papers (arXiv &amp; OpenAlex)</h2>
-            <span class="badge" id="refsCountBadge">0 papers</span>
+            <div class="card-actions">
+              <select id="paperYearFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter papers by year">
+                <option value="all">All Years</option>
+              </select>
+              <select id="paperSortSelect" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Sort papers">
+                <option value="latest" selected>Latest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="cited">Most Cited</option>
+              </select>
+              <span class="badge" id="refsCountBadge">0 papers</span>
+            </div>
           </div>
           <div class="resource-grid" id="referencesGrid">
             <div class="empty-state" style="grid-column:1/-1;">Upload or search a paper to compute relevant reference papers.</div>
@@ -264,7 +287,20 @@
         <section class="section-card hidden" id="tab-news">
           <div class="card-head">
             <h2>Latest Related News (Google News &amp; Hacker News)</h2>
-            <span class="badge" id="newsCountBadge">0 stories</span>
+            <div class="card-actions">
+              <select id="newsYearFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter news by year">
+                <option value="all">All Years</option>
+              </select>
+              <select id="newsMonthFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter news by month">
+                <option value="all">All Months</option>
+              </select>
+              <select id="newsSourceFilter" class="studio-select" style="width:auto;padding:5px 8px;font-size:0.74rem;" aria-label="Filter news by source">
+                <option value="all">All Sources</option>
+                <option value="Google News">Google News</option>
+                <option value="Hacker News">Hacker News</option>
+              </select>
+              <span class="badge" id="newsCountBadge">0 stories</span>
+            </div>
           </div>
           <div class="resource-grid" id="newsGrid">
             <div class="empty-state" style="grid-column:1/-1;">Search a topic or upload a PDF to load fresh related news stories.</div>
@@ -276,6 +312,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.5"></script>
+  <script type="module" src="/static/app.js?v=1.6"></script>
 </body>
 </html>

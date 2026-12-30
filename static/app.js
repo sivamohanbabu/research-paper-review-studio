@@ -256,7 +256,8 @@ function renderAgentReport(report) {
   el.agentSummaryLine.textContent =
     `Locale: ${report.locale} · Tokens: ${c.total_tokens || 0} (~${c.est_subword_tokens || 0} subword) · ` +
     `Native: ${c.native_words || 0} · English/Tech: ${c.english_tech_words || 0} · Acronyms: ${c.acronyms || 0} · ` +
-    `Issues: ${c.issue_tokens || 0} · Bookish→English fixes: ${report.mix_restored_count || 0}`;
+    `Noise removed: ${report.noise_removed_total || 0} · Issues: ${c.issue_tokens || 0} · ` +
+    `Bookish→English: ${report.mix_restored_count || 0} · Master: -16 LUFS EQ+Comp`;
 
   if (el.agentScriptsGrid && disp) {
     el.agentDisplayTitle.textContent = `Readable Script (${report.locale} · Natural Mix)`;

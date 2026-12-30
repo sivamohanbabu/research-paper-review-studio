@@ -315,33 +315,51 @@ def _dynamic_sentence_prosody(
     )
 
 
+_STUDIO_MASTER_CHAIN = (
+    "highpass=f=80,"
+    "lowpass=f=11000,"
+    "equalizer=f=3200:t=q:w=1.2:g=2.5,"
+    "acompressor=threshold=-20dB:ratio=2.5:attack=10:release=120,"
+    "loudnorm=I=-16:TP=-1.5:LRA=9"
+)
+
+
 def _concat_mp3_with_pauses(segments: List[Tuple[Path, int]], out_path: Path) -> None:
-    """Merge sentence MP3s with crisp real silence pauses via ffmpeg concat filter."""
+    """Merge sentence MP3s with real silence pauses + studio mastering chain via ffmpeg."""
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-    if len(segments) == 1:
-        out_path.write_bytes(segments[0][0].read_bytes())
-        return
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
-    filter_parts: List[str] = []
-    stream_refs: List[str] = []
-    for i, (mp3_p, pause_ms) in enumerate(segments):
-        cmd.extend(["-i", str(mp3_p)])
-        pad_s = max(0.05, pause_ms / 1000.0)
-        filter_parts.append(
-            f"[{i}:a]aformat=sample_rates=24000:channel_layouts=mono,apad=pad_dur={pad_s:.3f}[a{i}]"
+    if len(segments) == 1:
+        cmd.extend([
+            "-i", str(segments[0][0]),
+            "-af", f"aformat=sample_rates=24000:channel_layouts=mono,{_STUDIO_MASTER_CHAIN}",
+            "-c:a", "libmp3lame", "-b:a", "96k",
+            str(out_path),
+        ])
+    else:
+        filter_parts: List[str] = []
+        stream_refs: List[str] = []
+        for i, (mp3_p, pause_ms) in enumerate(segments):
+            cmd.extend(["-i", str(mp3_p)])
+            pad_s = max(0.05, pause_ms / 1000.0)
+            filter_parts.append(
+                f"[{i}:a]aformat=sample_rates=24000:channel_layouts=mono,apad=pad_dur={pad_s:.3f}[a{i}]"
+            )
+            stream_refs.append(f"[a{i}]")
+        filter_complex = (
+            ";".join(filter_parts) + ";"
+            + "".join(stream_refs) + f"concat=n={len(segments)}:v=0:a=1[cat];"
+            + f"[cat]{_STUDIO_MASTER_CHAIN}[out]"
         )
-        stream_refs.append(f"[a{i}]")
-    filter_complex = ";".join(filter_parts) + ";" + "".join(stream_refs) + f"concat=n={len(segments)}:v=0:a=1[out]"
-    cmd.extend([
-        "-filter_complex", filter_complex,
-        "-map", "[out]",
-        "-c:a", "libmp3lame",
-        "-b:a", "64k",
-        str(out_path),
-    ])
+        cmd.extend([
+            "-filter_complex", filter_complex,
+            "-map", "[out]",
+            "-c:a", "libmp3lame",
+            "-b:a", "96k",
+            str(out_path),
+        ])
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
-        # Safe raw byte fallback
+        # Safe fallback without mastering if ffmpeg filter errors
         out_path.write_bytes(b"".join(p.read_bytes() for p, _ in segments))
 
 
@@ -388,17 +406,20 @@ class AudioReader:
         v_locale = VOICE_MAP[vid]["locale"]
         eff_base_rate = rate_percent + NATIVE_RATE_OFFSET.get(v_locale, 0)
 
-        # Single-sentence fast path or disabled dynamic mode
+        # Single-sentence fast path with studio mastering (highpass + EQ + compressor + -16 LUFS loudnorm)
         sentences = _split_sentences_safe(spoken) if dynamic_prosody else [spoken]
         if len(sentences) <= 1:
             rate = _rate_str(eff_base_rate)
             pitch = _pitch_str(pitch_hz)
             seg_path, hit = await self._synth_segment(spoken, vid, rate, pitch, "+0%")
-            return seg_path, hit, vid, spoken, 1
+            master_path = self.cache_dir / f"m_{seg_path.name}"
+            if not master_path.exists():
+                await asyncio.to_thread(_concat_mp3_with_pauses, [(seg_path, 0)], master_path)
+            return master_path, hit, vid, spoken, 1
 
-        # Multi-sentence DYNAMIC prosody synthesis (parallel + real silence pauses!)
+        # Multi-sentence DYNAMIC prosody synthesis (parallel + real silence pauses + studio mastering!)
         merged_key = hashlib.sha256(
-            f"dyn3|{vid}|{eff_base_rate}|{pitch_hz}|{spoken}".encode("utf-8")
+            f"dyn4_m|{vid}|{eff_base_rate}|{pitch_hz}|{spoken}".encode("utf-8")
         ).hexdigest()[:24]
         merged_path = self.cache_dir / f"dyn_{merged_key}.mp3"
         if merged_path.exists() and merged_path.stat().st_size > 256:

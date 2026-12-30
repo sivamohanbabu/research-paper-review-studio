@@ -109,6 +109,66 @@ _RAW_ACRO_RE = re.compile(
     r"^(?:AI|ML|AGI|LLM|LLMs|SLM|VLM|NLP|RAG|MCP|RLHF|GRPO|TTS|ASR|STT|SRT|WER|MOS|BLEU|SQL|NoSQL|API|APIs|GPU|GPUs|CPU|CPUs|NPU|TPU|VRAM|DOI|PDF|CLI|GUI|SDK|HTML|CSS|HTTP|HTTPS|SSH|JWT|URL|UI|UX|AWS|GCP|OS|DGX)$"
 )
 
+# Academic PDF noise patterns (removed before reading aloud so audio stays crisp & useful)
+_URL_EMAIL_RE = re.compile(r"(?:https?://\S+|www\.\S+|\S+@\S+\.\S+)", re.IGNORECASE)
+_DOI_ARXIV_RE = re.compile(r"(?:\bdoi\s*:\s*\S+|\b10\.\d{4,9}/\S+|\barxiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?)", re.IGNORECASE)
+_BRACKET_CITE_RE = re.compile(r"\[\s*(?:\d+|[A-Za-z][^\]\n]{0,60})(?:\s*[,;\-–]\s*(?:\d+|[A-Za-z][^\]\n]{0,60}))*\s*\]")
+_PAREN_ETAL_RE = re.compile(r"\(\s*[A-Z][A-Za-z\-]+(?:\s+(?:et\s+al\.?|and|&)\s*[A-Za-z\-]*)?(?:,?\s*(?:19|20)\d{2}[a-z]?(?:\s*;\s*[^)]{0,80})?)+\s*\)")
+_FIG_TABLE_PAREN_RE = re.compile(r"\(\s*(?:see\s+)?(?:fig(?:ure)?|table|eq(?:uation)?|sec(?:tion)?|alg(?:orithm)?|appendix)\.?\s*[A-Za-z0-9.\-() ]{1,18}\s*\)", re.IGNORECASE)
+_INLINE_FIG_REF_RE = re.compile(r"\b(?:fig(?:ure)?|eq(?:uation)?|alg(?:orithm)?)\.?\s*\d+(?:\.\d+)*[a-z]?\b", re.IGNORECASE)
+_BOILERPLATE_RE = re.compile(
+    r"(?:all rights reserved|preprint\.\s*under review|correspondence to\s*:|equal contribution|©\s*\d{4}|proceedings of the\s+[^.\n]+)",
+    re.IGNORECASE,
+)
+_STRAY_LATEX_RE = re.compile(r"\\(?:cite|ref|label|eqref|textbf|textit|emph)\{[^}]*\}")
+_GLUED_FOOTNOTE_RE = re.compile(r"([A-Za-z]{4,})(\d{1,2})\b")
+_EMPTY_PARENS_RE = re.compile(r"\(\s*[,;\s]*\)|\[\s*[,;\s]*\]")
+_MULTIPUNCT_RE = re.compile(r"([,.;])\s*[,.;]+")
+
+
+def clean_academic_noise_for_audio(text: str) -> Tuple[str, Dict[str, int]]:
+    """NLP filter removing citations, URLs, DOIs, figure/table numbers, LaTeX & boilerplate
+    while keeping meaningful findings & key metrics (e.g. 42%, 3.3B, 2026) intact.
+    """
+    stats = {
+        "citations": 0,
+        "urls_dois": 0,
+        "fig_refs": 0,
+        "boilerplate": 0,
+        "noise_numbers": 0,
+    }
+    s = text or ""
+
+    def _cnt(rx: re.Pattern[str], repl: str, key: str, src: str) -> str:
+        out, n = rx.subn(repl, src)
+        stats[key] += n
+        return out
+
+    s = _cnt(_URL_EMAIL_RE, " ", "urls_dois", s)
+    s = _cnt(_DOI_ARXIV_RE, " ", "urls_dois", s)
+    s = _cnt(_BOILERPLATE_RE, " ", "boilerplate", s)
+    s = _cnt(_STRAY_LATEX_RE, " ", "citations", s)
+    s = _cnt(_BRACKET_CITE_RE, " ", "citations", s)
+    s = _cnt(_PAREN_ETAL_RE, " ", "citations", s)
+    s = _cnt(_FIG_TABLE_PAREN_RE, " ", "fig_refs", s)
+    s = _cnt(_INLINE_FIG_REF_RE, " ", "fig_refs", s)
+
+    # Strip lone stray section/list numbers like "1.2.3" at line start or "(1)" "(2)"
+    s, n_list = re.subn(r"(?:^|\s)\d+(?:\.\d+){1,4}(?=\s)", " ", s)
+    s, n_fn = _GLUED_FOOTNOTE_RE.subn(
+        lambda m: m.group(0) if m.group(1).lower() in {"int", "fp", "bf", "gpt", "llama", "qwen", "resnet", "yolov", "mp", "bert", "v"} else m.group(1),
+        s,
+    )
+    stats["noise_numbers"] += n_list + n_fn
+
+    # Clean empty parens, stray symbols, and duplicate punctuation
+    s = _EMPTY_PARENS_RE.sub(" ", s)
+    s = re.sub(r"[*_~`#|]+", " ", s)
+    s = _MULTIPUNCT_RE.sub(r"\1", s)
+    s = re.sub(r"\s+([,.;:?!।॥،؟])", r"\1", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s, stats
+
 
 def _restore_natural_english_mix(text: str, locale: str) -> Tuple[str, int]:
     """Replace overly pure/bookish native words with natural English tech terms."""
@@ -148,6 +208,10 @@ def run_verification_agent(
     # 1. Strip leaks & control chars
     step = _LEAK_RE.sub("", raw)
     leaks_removed = 1 if step != raw else 0
+
+    # 1b. Remove unnecessary citations, URLs, DOIs, fig/table numbers, LaTeX & boilerplate
+    step, noise_stats = clean_academic_noise_for_audio(step)
+    noise_removed_total = sum(noise_stats.values())
 
     # 2. Restore overly pure bookish terms back to natural English tech words
     step, mix_fixes = _restore_natural_english_mix(step, eff_locale)
@@ -240,6 +304,8 @@ def run_verification_agent(
         "display_text": display_text,
         "spoken_text": spoken_text,
         "mix_restored_count": mix_fixes,
+        "noise_removed_total": noise_removed_total,
+        "noise_stats": noise_stats,
         "leaks_removed": leaks_removed,
         "is_bilingual_mix": is_bilingual,
         "has_double_space": has_double_space,

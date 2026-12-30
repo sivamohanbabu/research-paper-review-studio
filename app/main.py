@@ -390,6 +390,8 @@ async def generate_audio(req: AudioRequest) -> FileResponse:
             "X-Agent-Native-Words": str(c["native_words"]),
             "X-Agent-Issues": str(c["issue_tokens"]),
             "X-Agent-Mix-Restored": str(agent["mix_restored_count"]),
+            "X-Agent-Noise-Removed": str(agent.get("noise_removed_total", 0)),
+            "X-Audio-Mastered": "LUFS-16_EQ_COMP",
             "Cache-Control": "no-store",
         },
     )

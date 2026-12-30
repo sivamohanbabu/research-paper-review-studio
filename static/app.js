@@ -25,6 +25,8 @@ const el = {
 
   langSelect: document.getElementById("langSelect"),
   voiceSelect: document.getElementById("voiceSelect"),
+  rolePresetSelect: document.getElementById("rolePresetSelect"),
+  rolePresetDesc: document.getElementById("rolePresetDesc"),
   pronFixToggle: document.getElementById("pronFixToggle"),
   autoTranslateToggle: document.getElementById("autoTranslateToggle"),
   rateSlider: document.getElementById("rateSlider"),
@@ -113,6 +115,37 @@ function switchTab(name) {
 
 document.querySelectorAll(".tab-btn").forEach((b) => {
   b.addEventListener("click", () => switchTab(b.dataset.tab));
+});
+
+// 10 Default Speaking Roles (auto-tune rate, pitch & description)
+const SPEAKING_ROLES = {
+  narrator:          { name: "Research Narrator",  rate: -10, pitch: -2, desc: "Balanced reading pace for full research papers and abstracts." },
+  educator:          { name: "Educator",           rate: -14, pitch: -2, desc: "Slow, clear classroom teaching pace for tricky concepts." },
+  corporate_trainer: { name: "Corporate Trainer",  rate: -8,  pitch: -1, desc: "Steady, confident delivery for team briefings and workshops." },
+  professor:         { name: "Deep Professor",     rate: -18, pitch: -4, desc: "Calm, warm authority ideal for dense methodology and theory." },
+  beginner:          { name: "Beginner Explainer", rate: -22, pitch: -3, desc: "Very slow breakdown for first-time learners and new acronyms." },
+  documentary:       { name: "Documentary Host",   rate: -12, pitch: -5, desc: "Rich, deep storytelling tone for compelling narration." },
+  podcast:           { name: "Podcast Host",       rate: -2,  pitch: 0,  desc: "Natural, lively conversational flow for engaging listening." },
+  journalist:        { name: "News Reader",        rate: 4,   pitch: 1,  desc: "Crisp, clear broadcast pace for latest research news." },
+  reviewer:          { name: "Peer Reviewer",      rate: -6,  pitch: -2, desc: "Analytical cadence emphasizing metrics, results & limits." },
+  recap:             { name: "Quick Recap / TL;DR",rate: 12,  pitch: 0,  desc: "Fast executive skim for summaries and key takeaways." },
+};
+
+function applySpeakingRole(roleId, notify = false) {
+  const role = SPEAKING_ROLES[roleId] || SPEAKING_ROLES.narrator;
+  el.rateSlider.value = String(role.rate);
+  el.pitchSlider.value = String(role.pitch);
+  if (el.rolePresetDesc) el.rolePresetDesc.textContent = role.desc;
+  if (el.rolePresetSelect && el.rolePresetSelect.value !== roleId) {
+    el.rolePresetSelect.value = roleId;
+  }
+  syncSliders();
+  try { localStorage.setItem("scholarstudio_role", roleId); } catch {}
+  if (notify) toast(`Role: ${role.name} (${role.rate >= 0 ? "+" : ""}${role.rate}%, ${role.pitch >= 0 ? "+" : ""}${role.pitch}Hz)`);
+}
+
+el.rolePresetSelect?.addEventListener("change", () => {
+  applySpeakingRole(el.rolePresetSelect.value, true);
 });
 
 // Sliders
@@ -699,6 +732,12 @@ el.dropzone.addEventListener("drop", (e) => {
 });
 
 // Init
-syncSliders();
+try {
+  const savedRole = localStorage.getItem("scholarstudio_role");
+  if (savedRole && SPEAKING_ROLES[savedRole]) applySpeakingRole(savedRole, false);
+  else applySpeakingRole("narrator", false);
+} catch {
+  syncSliders();
+}
 loadVoices();
 loadBookmarks();

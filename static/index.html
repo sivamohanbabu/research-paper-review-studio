@@ -53,6 +53,22 @@
             <label class="select-label" for="voiceSelect">2. Narrator Voice</label>
             <select id="voiceSelect" class="studio-select"></select>
           </div>
+          <div class="select-group">
+            <label class="select-label" for="rolePresetSelect">3. Speaking Role Preset (10 Roles)</label>
+            <select id="rolePresetSelect" class="studio-select" aria-label="Select speaking role preset">
+              <option value="narrator" selected>Research Narrator (-10% · -2Hz · Balanced)</option>
+              <option value="educator">Educator (-14% · -2Hz · Slow &amp; Clear)</option>
+              <option value="corporate_trainer">Corporate Trainer (-8% · -1Hz · Steady)</option>
+              <option value="professor">Deep Professor (-18% · -4Hz · Calm &amp; Warm)</option>
+              <option value="beginner">Beginner Explainer (-22% · -3Hz · Very Slow)</option>
+              <option value="documentary">Documentary Host (-12% · -5Hz · Storyteller)</option>
+              <option value="podcast">Podcast Host (-2% · +0Hz · Conversational)</option>
+              <option value="journalist">News Reader (+4% · +1Hz · Crisp)</option>
+              <option value="reviewer">Peer Reviewer (-6% · -2Hz · Analytical)</option>
+              <option value="recap">Quick Recap / TL;DR (+12% · +0Hz · Fast)</option>
+            </select>
+            <p class="bm-empty" id="rolePresetDesc" style="margin-top:4px;">Balanced reading pace for full research papers and abstracts.</p>
+          </div>
           <div class="slider-group">
             <div class="slider-label">
               <span>Speaking Rate</span>
@@ -250,6 +266,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=1.1"></script>
+  <script type="module" src="/static/app.js?v=1.2"></script>
 </body>
 </html>

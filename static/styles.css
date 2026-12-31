@@ -76,6 +76,41 @@ code, .mono {
 
 .brand { display: flex; align-items: center; gap: 11px; }
 
+/* Hamburger toggle for left audio control rail */
+.hamburger-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.hamburger-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.hamburger-btn span {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.hamburger-btn[aria-expanded="false"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.hamburger-btn[aria-expanded="false"] span {
+  background: #ffffff;
+}
+
 .brand-mark {
   width: 36px;
   height: 36px;
@@ -120,6 +155,12 @@ code, .mono {
   grid-template-columns: 330px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+.workspace.sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace.sidebar-collapsed .control-rail {
+  display: none;
 }
 @media (max-width: 1020px) {
   .workspace { grid-template-columns: 1fr; }

@@ -10,13 +10,24 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=2.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.3" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Top Studio Header -->
     <header class="topbar">
       <div class="brand">
+        <button
+          type="button"
+          class="hamburger-btn"
+          id="sidebarToggleBtn"
+          aria-label="Toggle audio sidebar"
+          aria-controls="controlRail"
+          aria-expanded="true"
+          title="Hide left audio &amp; tools panel"
+        >
+          <span></span><span></span><span></span>
+        </button>
         <div class="brand-mark" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </div>
@@ -36,9 +47,9 @@
       </div>
     </header>
 
-    <main class="workspace">
+    <main class="workspace" id="workspace">
       <!-- Sticky Left Control Rail (Monochrome Black Theme) -->
-      <aside class="control-rail">
+      <aside class="control-rail" id="controlRail">
         <!-- Audio Reader Settings (Free Multilingual + Accurate Pronunciation) -->
         <section class="panel">
           <div class="panel-head">
@@ -423,6 +434,6 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="/static/app.js?v=2.6"></script>
+  <script type="module" src="/static/app.js?v=2.7"></script>
 </body>
 </html>

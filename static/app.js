@@ -18,6 +18,9 @@ const state = {
 };
 
 const el = {
+  workspace: document.getElementById("workspace"),
+  controlRail: document.getElementById("controlRail"),
+  sidebarToggleBtn: document.getElementById("sidebarToggleBtn"),
   statusDot: document.getElementById("statusDot"),
   statusText: document.getElementById("statusText"),
   topBookmarkCount: document.getElementById("topBookmarkCount"),
@@ -1369,8 +1372,28 @@ el.dropzone.addEventListener("drop", (e) => {
   if (f) uploadPdfFile(f);
 });
 
+// Hamburger Menu — Hide / Show Left Audio Control Rail
+function setSidebarHidden(hidden, persist = true) {
+  if (!el.workspace || !el.sidebarToggleBtn) return;
+  el.workspace.classList.toggle("sidebar-collapsed", hidden);
+  el.sidebarToggleBtn.setAttribute("aria-expanded", hidden ? "false" : "true");
+  el.sidebarToggleBtn.title = hidden
+    ? "Show left audio & tools panel"
+    : "Hide left audio & tools panel";
+  if (persist) {
+    try { localStorage.setItem("scholarstudio_sidebar_hidden", hidden ? "1" : "0"); } catch {}
+  }
+}
+
+el.sidebarToggleBtn?.addEventListener("click", () => {
+  const isCurrentlyHidden = el.workspace?.classList.contains("sidebar-collapsed");
+  setSidebarHidden(!isCurrentlyHidden, true);
+});
+
 // Init
 try {
+  const savedHidden = localStorage.getItem("scholarstudio_sidebar_hidden") === "1";
+  setSidebarHidden(savedHidden, false);
   const savedRole = localStorage.getItem("scholarstudio_role");
   if (savedRole && SPEAKING_ROLES[savedRole]) applySpeakingRole(savedRole, false);
   else applySpeakingRole("narrator", false);
